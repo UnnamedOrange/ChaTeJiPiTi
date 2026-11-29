@@ -51,6 +51,10 @@ const normalizeUsage = (usage: MessageUsage): MessageUsage => ({
   output_tokens: nonNegative(usage.output_tokens),
 })
 
+/** 耗时缺失或无效时不写入快照，旧记录与未计时的请求不显示吞吐量。 */
+const normalizeDuration = (value: number | undefined): number | undefined =>
+  value !== undefined && Number.isFinite(value) && value > 0 ? value : undefined
+
 const totalTokens = (usage: MessageUsage): number =>
   usage.input_tokens +
   usage.cache_creation_input_tokens +
@@ -62,7 +66,8 @@ export const calculateMessageCost = (
   model: ChatModel | null,
   usage: MessageUsage,
   at: number,
-  requestId: string
+  requestId: string,
+  durationMs?: number
 ): MessageCost | null => {
   const tokens = normalizeUsage(usage)
   if (totalTokens(tokens) === 0) {
@@ -75,9 +80,11 @@ export const calculateMessageCost = (
       tokens.cache_read_input_tokens * rates.cacheHit +
       tokens.output_tokens * rates.output) /
     1_000_000
+  const duration = normalizeDuration(durationMs)
   return {
     requestId,
     at,
+    ...(duration === undefined ? {} : { durationMs: duration }),
     amount,
     currency: 'CNY',
     peak,
@@ -86,11 +93,12 @@ export const calculateMessageCost = (
   }
 }
 
-/** 请求结束后把本次费用追加到回复；同一请求 ID 只记一次。 */
+/** 请求结束后把本次费用追加到回复；同一请求 ID 只记一次。durationMs 为本次请求耗时。 */
 export const withReplyCost = (
   reply: AssistantMessage,
   requestId: string | undefined,
-  at: number
+  at: number,
+  durationMs?: number
 ): AssistantMessage => {
   if (!requestId || !reply.usage || at <= 0) {
     return reply
@@ -98,8 +106,14 @@ export const withReplyCost = (
   if (reply.costs?.some((cost) => cost.requestId === requestId)) {
     return reply
   }
-  const cost = calculateMessageCost(reply.model, reply.usage, at, requestId)
+  const cost = calculateMessageCost(reply.model, reply.usage, at, requestId, durationMs)
   return cost ? { ...reply, costs: [...(reply.costs ?? []), cost] } : reply
+}
+
+/** 单次请求的输出吞吐量（token / 秒）；缺少耗时的旧记录返回 null。 */
+export const getCostThroughput = (cost: MessageCost): number | null => {
+  const duration = normalizeDuration(cost.durationMs)
+  return duration === undefined ? null : cost.usage.output_tokens / (duration / 1000)
 }
 
 export type MessageBilling = {
@@ -111,6 +125,8 @@ export type MessageBilling = {
     cacheCreation: number
     output: number
   }
+  /** 本轮输出吞吐量（token / 秒）；任一次请求缺少耗时时为 null，避免只按部分请求估算。 */
+  throughput: number | null
   entries: MessageCost[]
 }
 
@@ -119,14 +135,23 @@ export const getMessageBilling = (message: AssistantMessage): MessageBilling => 
   const entries = [...(message.costs ?? [])].sort((a, b) => a.at - b.at)
   const tokens = { input: 0, cacheRead: 0, cacheCreation: 0, output: 0 }
   let amount = 0
+  let duration = 0
   for (const cost of entries) {
     amount += cost.amount
     tokens.input += cost.usage.input_tokens
     tokens.cacheRead += cost.usage.cache_read_input_tokens
     tokens.cacheCreation += cost.usage.cache_creation_input_tokens
     tokens.output += cost.usage.output_tokens
+    duration += normalizeDuration(cost.durationMs) ?? 0
   }
-  return { amount, calls: entries.length, tokens, entries }
+  const timed = entries.every((cost) => normalizeDuration(cost.durationMs) !== undefined)
+  return {
+    amount,
+    calls: entries.length,
+    tokens,
+    throughput: entries.length > 0 && timed ? tokens.output / (duration / 1000) : null,
+    entries,
+  }
 }
 
 /** 汇总一个会话全部分支的费用；用于侧边栏累计花费。 */
@@ -164,6 +189,9 @@ export const formatTokens = (value: number): string => {
   }
   return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
 }
+
+/** 吞吐量统一保留一位小数，单位 token / 秒。 */
+export const formatThroughput = (value: number): string => `${value.toFixed(1)} tokens/s`
 
 /** 费用栏中的时间统一用两位时分，语言跟随应用设置。 */
 export const formatCostTime = (at: number, locale: string): string =>

@@ -46,6 +46,15 @@
   font-variant-numeric: tabular-nums;
 }
 
+.separator {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.throughput {
+  color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
 .panel {
   box-sizing: border-box;
   width: min(100%, 520px);

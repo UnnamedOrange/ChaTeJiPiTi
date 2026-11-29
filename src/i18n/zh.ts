@@ -186,6 +186,7 @@ export const zh = {
   costInput: '未缓存输入',
   costCache: '缓存命中',
   costOutput: '输出',
+  costThroughput: '输出速度',
   costPeak: '峰时',
   costEstimated: '按官方价格估算，实际以账单为准',
   costRequest: '第 {index} 次',

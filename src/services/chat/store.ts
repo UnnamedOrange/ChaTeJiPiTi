@@ -1100,7 +1100,12 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           reuploadInvalidatedFiles(sessionId, request, error)
         ) {
           // 失败请求可能已经产生用量，先记账再重发；下一请求用自己的 ID 单独记录。
-          reply = withReplyCost(reply, requestId, requestAt)
+          reply = withReplyCost(
+            reply,
+            requestId,
+            requestAt,
+            requestAt > 0 ? Date.now() - requestAt : undefined
+          )
           requestId = undefined
           requestAt = 0
           await waitForRetry(attempt, controller.signal)
@@ -1133,7 +1138,13 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
     titleRequests.delete(controller)
     streamFlushes.delete(sessionId)
     cancelAnimationFrame(frame)
-    reply = withReplyCost(reply, requestId, requestAt)
+    // 结束时一并记录本次请求耗时，随费用快照落盘，用于展示吞吐量。
+    reply = withReplyCost(
+      reply,
+      requestId,
+      requestAt,
+      requestAt > 0 ? Date.now() - requestAt : undefined
+    )
     updateReply(sessionId, reply)
     set((state) => ({
       streaming: Object.fromEntries(

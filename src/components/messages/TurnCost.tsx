@@ -3,7 +3,9 @@ import { useTranslate } from '../../i18n/index.js'
 import {
   formatCost,
   formatCostTime,
+  formatThroughput,
   formatTokens,
+  getCostThroughput,
   getMessageBilling,
 } from '../../services/billing.js'
 import type { AssistantMessage } from '../../services/chat/types.js'
@@ -12,8 +14,8 @@ import { IconChevronDownOutline14, IconChevronRightOutline14 } from '../base/ico
 import styles from './TurnCost.module.css'
 
 /**
- * 每条回答下方的本轮费用：默认只显示金额，展开后列出 token 与各次请求。
- * 费用快照随消息保存，重新打开会话后仍可直接显示。
+ * 每条回答下方的本轮费用与吞吐量：默认显示金额和每秒 tokens，展开后列出 token 与各次请求。
+ * 费用与耗时快照随消息保存，重新打开会话后仍可直接显示。
  */
 export const TurnCost = ({ message }: { message: AssistantMessage }) => {
   const t = useTranslate()
@@ -34,6 +36,14 @@ export const TurnCost = ({ message }: { message: AssistantMessage }) => {
       >
         <span className={styles.label}>{t('turnCostLabel')}</span>
         <span className={styles.value}>{formatCost(billing.amount)}</span>
+        {billing.throughput !== null ? (
+          <>
+            <span className={styles.separator} aria-hidden>
+              ·
+            </span>
+            <span className={styles.throughput}>{formatThroughput(billing.throughput)}</span>
+          </>
+        ) : null}
         {open ? <IconChevronDownOutline14 /> : <IconChevronRightOutline14 />}
       </button>
       {open ? (
@@ -44,6 +54,12 @@ export const TurnCost = ({ message }: { message: AssistantMessage }) => {
               <span>{t('turnCostLabel')}</span>
               <span className={styles.amount}>{formatCost(billing.amount)}</span>
             </div>
+            {billing.throughput !== null ? (
+              <div className={styles.row}>
+                <span>{t('costThroughput')}</span>
+                <span className={styles.amount}>{formatThroughput(billing.throughput)}</span>
+              </div>
+            ) : null}
             <div className={styles.hint}>
               {t('costInput')} {formatTokens(billing.tokens.input)} · {t('costCache')}{' '}
               {formatTokens(billing.tokens.cacheRead + billing.tokens.cacheCreation)} ·{' '}
@@ -59,25 +75,32 @@ export const TurnCost = ({ message }: { message: AssistantMessage }) => {
           {billing.entries.length > 1 ? (
             <div className={styles.section}>
               <div className={styles.list}>
-                {billing.entries.map((cost, index) => (
-                  <div key={cost.requestId} className={styles.entry}>
-                    <div className={styles.entryHead}>
-                      <span className={styles.entryTitle}>
-                        {t('costRequest', { index: index + 1 })}
-                        {cost.peak ? <span className={styles.peak}>{t('costPeak')}</span> : null}
-                        <span className={styles.entryTime}>{formatCostTime(cost.at, locale)}</span>
-                      </span>
-                      <span className={styles.amount}>{formatCost(cost.amount)}</span>
+                {billing.entries.map((cost, index) => {
+                  const throughput = getCostThroughput(cost)
+                  return (
+                    <div key={cost.requestId} className={styles.entry}>
+                      <div className={styles.entryHead}>
+                        <span className={styles.entryTitle}>
+                          {t('costRequest', { index: index + 1 })}
+                          {cost.peak ? <span className={styles.peak}>{t('costPeak')}</span> : null}
+                          <span className={styles.entryTime}>
+                            {formatCostTime(cost.at, locale)}
+                          </span>
+                        </span>
+                        <span className={styles.amount}>{formatCost(cost.amount)}</span>
+                      </div>
+                      <div className={styles.hint}>
+                        {t('costInput')} {formatTokens(cost.usage.input_tokens)} · {t('costCache')}{' '}
+                        {formatTokens(
+                          cost.usage.cache_read_input_tokens +
+                            cost.usage.cache_creation_input_tokens
+                        )}{' '}
+                        · {t('costOutput')} {formatTokens(cost.usage.output_tokens)}
+                        {throughput !== null ? ` · ${formatThroughput(throughput)}` : ''}
+                      </div>
                     </div>
-                    <div className={styles.hint}>
-                      {t('costInput')} {formatTokens(cost.usage.input_tokens)} · {t('costCache')}{' '}
-                      {formatTokens(
-                        cost.usage.cache_read_input_tokens + cost.usage.cache_creation_input_tokens
-                      )}{' '}
-                      · {t('costOutput')} {formatTokens(cost.usage.output_tokens)}
-                    </div>
-                  </div>
-                ))}
+                  )
+                })}
               </div>
             </div>
           ) : null}

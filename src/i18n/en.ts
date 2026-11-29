@@ -195,6 +195,7 @@ export const en = {
   costInput: 'Uncached input',
   costCache: 'Cache hit',
   costOutput: 'Output',
+  costThroughput: 'Output speed',
   costPeak: 'Peak',
   costEstimated: 'Estimated at official rates; actual billing may differ',
   costRequest: 'Request {index}',
