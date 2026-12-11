@@ -312,6 +312,8 @@ export const en = {
   ttsUnavailable: 'This answer cannot be read aloud right now',
   ttsFailed: 'Failed to read aloud. Please try again later.',
   retry: 'Retry',
+  retryOtherModel: 'Retry with another model',
+  retryNoOtherModel: 'No other models available',
   cumulativeCostLabel: 'Total spend',
   balanceLabel: 'Balance',
   balanceLoading: 'Loading',

@@ -296,6 +296,8 @@ export const zh = {
   ttsUnavailable: '这条回答暂时无法朗读',
   ttsFailed: '朗读失败，请稍后再试',
   retry: '重试',
+  retryOtherModel: '使用其他模型重试',
+  retryNoOtherModel: '没有其他可用模型',
   cumulativeCostLabel: '累计花费',
   balanceLabel: '余额',
   balanceLoading: '查询中',
