@@ -12,7 +12,15 @@ import { showToast } from '../base/toastState.js'
 import { ReadingBars } from './ReadingBars.js'
 
 /** 朗读按钮：未朗读时点击开始，加载中或朗读中点击停止；正文原样提交，由服务端过滤 markdown */
-export const ReadAloudButton = ({ messageId, text }: { messageId: string; text: string }) => {
+export const ReadAloudButton = ({
+  sessionId,
+  messageId,
+  text,
+}: {
+  sessionId: string
+  messageId: string
+  text: string
+}) => {
   const t = useTranslate()
   const hasDeepSeekKey = useSettings((state) =>
     Boolean(state.providers.find((provider) => provider.id === 'deepseek')?.apiKey)
@@ -31,7 +39,9 @@ export const ReadAloudButton = ({ messageId, text }: { messageId: string; text: 
         if (!ensureDeepSeekApiKey()) {
           return
         }
-        toggleReadAloud(messageId, text, (error) => showToast(describeReadAloudError(error)))
+        toggleReadAloud(sessionId, messageId, text, (error) =>
+          showToast(describeReadAloudError(error))
+        )
       }}
     />
   )

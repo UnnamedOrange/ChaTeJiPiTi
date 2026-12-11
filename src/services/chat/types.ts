@@ -108,6 +108,7 @@ export type MessageCost = {
 }
 
 /**
+/**
  * 客户端直接调用搜索或抓取 API 的费用快照，按成功请求次数计费。
  * 与模型请求费用一起随会话保存在本机，不进入历史导出。
  */
@@ -120,6 +121,22 @@ export type ToolCost = {
   currency: 'CNY'
   quantity: number
   unit: 'request'
+}
+
+/**
+ * 一次语音请求的费用快照；语音合成按计费字符，语音识别按音频秒数。
+ * 与模型请求费用一起随会话保存在本机，不进入历史导出。
+ */
+export type SpeechCost = {
+  requestId: string
+  at: number
+  /** tts：语音输出；asr：语音输入。 */
+  kind: 'tts' | 'asr'
+  amount: number
+  currency: 'CNY'
+  /** 实际计费量：tts 为字符数，asr 为秒数。 */
+  quantity: number
+  unit: 'character' | 'second'
 }
 
 export type AssistantMessage = MessageBranch & {
@@ -151,7 +168,8 @@ export type AssistantMessage = MessageBranch & {
   costs?: MessageCost[]
   /** 客户端搜索、抓取请求的费用快照；旧记录可能没有。 */
   toolCosts?: ToolCost[]
-
+  /** 语音输入、语音输出的费用快照；同样随会话保存在本机，不进入历史导出。 */
+  speechCosts?: SpeechCost[]
   error?: {
     /** upload：发送前补传附件失败，请求没有发出 */
     kind: ApiErrorKind | 'upload'

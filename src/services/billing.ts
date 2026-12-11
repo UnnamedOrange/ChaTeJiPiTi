@@ -1,6 +1,13 @@
 import type { MessageUsage } from './api/types.js'
 import type { ModelCost } from './providers.js'
-import type { AssistantMessage, CostRates, MessageCost, Session, ToolCost } from './chat/types.js'
+import type {
+  AssistantMessage,
+  CostRates,
+  MessageCost,
+  Session,
+  SpeechCost,
+  ToolCost,
+} from './chat/types.js'
 
 /** 峰时段：UTC 01:00–04:00、06:00–10:00，周末全天按空闲价。 */
 const PEAK_WINDOWS: readonly (readonly [number, number])[] = [
@@ -101,6 +108,58 @@ export const calculateMessageCost = (
   }
 }
 
+/** DeepSeek 官方语音合成限时价：1.5 元 / 万计费字符（刊例价 3 元）。 */
+const TTS_RATE = 1.5
+/** DeepSeek 官方语音识别限时价：0.39 元 / 小时（刊例价 0.78 元）。 */
+const ASR_RATE = 0.39
+
+/** 官方计费字符：汉字算 2 个，其他字符算 1 个。 */
+export const ttsBillableCharacters = (text: string): number => {
+  let count = 0
+  for (const character of text) {
+    count += /\p{Script=Han}/u.test(character) ? 2 : 1
+  }
+  return count
+}
+
+/** 语音合成按提交文本的计费字符计费。 */
+export const calculateTtsCost = (
+  text: string,
+  at: number,
+  requestId: string
+): SpeechCost | null => {
+  const quantity = ttsBillableCharacters(text)
+  return quantity === 0
+    ? null
+    : {
+        requestId,
+        at,
+        kind: 'tts',
+        amount: (quantity * TTS_RATE) / 10_000,
+        currency: 'CNY',
+        quantity,
+        unit: 'character',
+      }
+}
+
+/** 语音识别按音频时长计费，精确到秒，不足一秒按一秒。 */
+export const calculateAsrCost = (
+  durationMs: number,
+  at: number,
+  requestId: string
+): SpeechCost => {
+  const quantity = Math.max(1, Math.ceil(Math.max(0, durationMs) / 1000))
+  return {
+    requestId,
+    at,
+    kind: 'asr',
+    amount: (quantity * ASR_RATE) / 3600,
+    currency: 'CNY',
+    quantity,
+    unit: 'second',
+  }
+}
+
 /** 请求结束后把本次费用追加到回复；同一请求 ID 只记一次。durationMs 为本次请求耗时。 */
 export const withReplyCost = (
   reply: AssistantMessage,
@@ -138,7 +197,8 @@ export type MessageBilling = {
   throughput: number | null
   entries: MessageCost[]
   tools: ToolCost[]
-  /** 模型 token 费用；未知模型为 0，工具费用不计入这里。 */
+  speech: SpeechCost[]
+  /** 模型 token 费用；未知模型为 0，工具和语音费用不计入这里。 */
   tokenAmount: number
 }
 
@@ -146,6 +206,7 @@ export type MessageBilling = {
 export const getMessageBilling = (message: AssistantMessage): MessageBilling => {
   const entries = [...(message.costs ?? [])].sort((a, b) => a.at - b.at)
   const tools = [...(message.toolCosts ?? [])].sort((a, b) => a.at - b.at)
+  const speech = [...(message.speechCosts ?? [])].sort((a, b) => a.at - b.at)
   const tokens = { input: 0, cacheRead: 0, cacheCreation: 0, output: 0 }
   let amount = 0
   let tokenAmount = 0
@@ -162,6 +223,9 @@ export const getMessageBilling = (message: AssistantMessage): MessageBilling => 
   for (const cost of tools) {
     amount += cost.amount
   }
+  for (const cost of speech) {
+    amount += cost.amount
+  }
   const timed = entries.every((cost) => normalizeDuration(cost.durationMs) !== undefined)
   return {
     amount,
@@ -170,6 +234,7 @@ export const getMessageBilling = (message: AssistantMessage): MessageBilling => 
     throughput: entries.length > 0 && timed ? tokens.output / (duration / 1000) : null,
     entries,
     tools,
+    speech,
     tokenAmount,
   }
 }
@@ -185,6 +250,9 @@ export const getSessionCost = (session: Session): number => {
       amount += cost.amount
     }
     for (const cost of message.toolCosts ?? []) {
+      amount += cost.amount
+    }
+    for (const cost of message.speechCosts ?? []) {
       amount += cost.amount
     }
   }

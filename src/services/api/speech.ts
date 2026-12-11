@@ -14,12 +14,18 @@ export type TtsVoice = 'stella' | 'tide'
 /** TTS 输出的裸 PCM 参数：24kHz、单声道、16-bit 小端 */
 export const TTS_SAMPLE_RATE = 24000
 
+export type Transcription = {
+  text: string
+  /** 服务端返回的音频时长，用于按秒计费。 */
+  durationMs: number
+}
+
 /** 语音识别：audio 为 WAV（单声道 16-bit PCM）或 Ogg Opus，时长不超过 120 秒、大小不超过 8 MiB */
 export const transcribe = async (
   apiKey: string,
   audio: Blob,
   signal?: AbortSignal
-): Promise<string> => {
+): Promise<Transcription> => {
   const form = new FormData()
   form.append('file', audio, 'recording.wav')
   const response = await request(`${TOOLS_BASE_URL}/asr`, {
@@ -39,11 +45,15 @@ export const transcribe = async (
     typeof body !== 'object' ||
     body === null ||
     !('text' in body) ||
-    typeof body.text !== 'string'
+    typeof body.text !== 'string' ||
+    !('duration_ms' in body) ||
+    typeof body.duration_ms !== 'number' ||
+    !Number.isFinite(body.duration_ms) ||
+    body.duration_ms < 0
   ) {
     throw new ApiError('protocol', raw)
   }
-  return body.text
+  return { text: body.text, durationMs: body.duration_ms }
 }
 
 /** 语音合成：返回裸 PCM 字节流；服务端默认过滤代码块、表格、引用标记与长公式 */

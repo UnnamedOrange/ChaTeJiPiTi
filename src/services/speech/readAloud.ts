@@ -3,7 +3,10 @@ import type { TranslationMessage } from '../../i18n/index.js'
 import { ApiError } from '../api/client.js'
 import { classifyApiError } from '../api/errors.js'
 import { synthesize, TTS_SAMPLE_RATE } from '../api/speech.js'
+import { calculateTtsCost } from '../billing.js'
+import { recordMessageSpeechCost } from '../chat/store.js'
 import { getDeepSeekApiKey, useSettings } from '../settings.js'
+import { createId } from '../../utils/id.js'
 
 /**
  * 朗读：同一时间只读一条回复。
@@ -78,6 +81,7 @@ export const describeReadAloudError = (error: unknown): TranslationMessage | str
  * 必须在点击事件中同步调用：AudioContext 需要用户手势才能出声。
  */
 export const toggleReadAloud = (
+  sessionId: string,
   messageId: string,
   text: string,
   onError: (error: unknown) => void
@@ -101,6 +105,10 @@ export const toggleReadAloud = (
     let rest = new Uint8Array(0)
     try {
       const stream = await synthesize(apiKey ?? '', text, ttsVoice, controller.signal)
+      const ttsCost = calculateTtsCost(text, Date.now(), createId())
+      if (ttsCost) {
+        recordMessageSpeechCost(sessionId, messageId, ttsCost)
+      }
       const reader = stream.getReader()
       controller.signal.addEventListener('abort', () => void reader.cancel().catch(() => {}))
       for (;;) {

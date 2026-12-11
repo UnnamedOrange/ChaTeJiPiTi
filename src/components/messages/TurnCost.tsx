@@ -22,7 +22,7 @@ export const TurnCost = ({ message }: { message: AssistantMessage }) => {
   const locale = useSettings((state) => state.locale)
   const [open, setOpen] = useState(false)
   const billing = useMemo(() => getMessageBilling(message), [message])
-  if (billing.calls === 0 && billing.tools.length === 0) {
+  if (billing.calls === 0 && billing.tools.length === 0 && billing.speech.length === 0) {
     return null
   }
   const single = billing.entries.length === 1 ? billing.entries[0] : null
@@ -90,6 +90,30 @@ export const TurnCost = ({ message }: { message: AssistantMessage }) => {
                     </div>
                     <div className={styles.hint}>
                       {t('costToolRequests', { count: cost.quantity })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+          {billing.speech.length > 0 ? (
+            <div className={styles.section}>
+              <div className={styles.list}>
+                {billing.speech.map((cost) => (
+                  <div key={cost.requestId} className={styles.entry}>
+                    <div className={styles.entryHead}>
+                      <span className={styles.entryTitle}>
+                        {t(cost.kind === 'tts' ? 'costSpeechOutput' : 'costSpeechInput')}
+                        <span className={styles.entryTime}>
+                          {formatCostTime(cost.at, locale)}
+                        </span>
+                      </span>
+                      <span className={styles.amount}>{formatCost(cost.amount)}</span>
+                    </div>
+                    <div className={styles.hint}>
+                      {t(cost.unit === 'character' ? 'costSpeechCharacters' : 'costSpeechSeconds', {
+                        count: cost.quantity,
+                      })}
                     </div>
                   </div>
                 ))}

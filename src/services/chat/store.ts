@@ -63,6 +63,7 @@ import { executeToolCalls } from './tools/loop.js'
 import { webFetchTool } from './tools/webFetch.js'
 import { webSearchTool } from './tools/webSearch.js'
 import { getSessionSettings } from './sessionSettings.js'
+import { takePendingSpeechCosts } from './speechCosts.js'
 import {
   applyEvent,
   canContinueReply,
@@ -80,6 +81,7 @@ import {
   type Message,
   type Session,
   type SessionSummary,
+  type SpeechCost,
   type UserMessage,
 } from './types.js'
 
@@ -350,6 +352,38 @@ const updateReply = (sessionId: string, reply: AssistantMessage) =>
         : message
     ),
   }))
+
+/** 语音输出费用直接记到被朗读的回答上；同一请求只记一次。 */
+export const recordMessageSpeechCost = (
+  sessionId: string,
+  messageId: string,
+  cost: SpeechCost
+) => {
+  const session = getSession(sessionId)
+  const message = session?.messages.find((item) => item.id === messageId)
+  if (
+    !message ||
+    message.role !== 'assistant' ||
+    message.speechCosts?.some((item) => item.requestId === cost.requestId)
+  ) {
+    return
+  }
+  updateSession(sessionId, (current) => ({
+    ...current,
+    messages: current.messages.map((item) =>
+      item.id === messageId && item.role === 'assistant'
+        ? { ...item, speechCosts: [...(item.speechCosts ?? []), cost] }
+        : item
+    ),
+  }))
+  const saving = persist(sessionId)
+  void saving.then(() => {
+    const updated = getSession(sessionId)
+    if (updated) {
+      updateSessionUsage(updated)
+    }
+  })
+}
 
 const persist = (sessionId: string): Promise<void> => {
   const session = getSession(sessionId)
@@ -961,8 +995,11 @@ export const sendMessage = (targetSessionId: string | null) => {
   if (!reply) {
     return false
   }
+  const speechCosts = takePendingSpeechCosts(targetSessionId)
+  const nextReply =
+    speechCosts.length > 0 ? { ...reply, speechCosts } : reply
   updateSession(sessionId, (session) => ({
-    ...appendBranch(session, history.at(-1)?.id ?? null, [question, reply]),
+    ...appendBranch(session, history.at(-1)?.id ?? null, [question, nextReply]),
     updatedAt: now,
   }))
   if (files.length > 0) {
@@ -973,7 +1010,7 @@ export const sendMessage = (targetSessionId: string | null) => {
   }
   persist(sessionId)
   clearSentDraft(targetSessionId)
-  void streamReply(sessionId, reply, { history, question })
+  void streamReply(sessionId, nextReply, { history, question })
   return true
 }
 
@@ -1569,7 +1606,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
               {
                 model: model.id,
                 ...(provider.source === 'builtin' ? {} : { max_tokens: maxTokens }),
-                system: SYSTEM_PROMPT,
+                system: systemPrompt,
                 messages,
                 ...(capabilities.thinking
                   ? {
@@ -1619,14 +1656,14 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
                     content:
                       usedTools.size > 0
                         ? [
-                            SYSTEM_PROMPT,
+                            systemPrompt,
                             ...toolExecutors.flatMap((tool) =>
                               usedTools.has(tool.definition.function.name) && tool.systemPrompt
                                 ? [tool.systemPrompt]
                                 : []
                             ),
                           ].join('\n\n')
-                        : SYSTEM_PROMPT,
+                        : systemPrompt,
                   },
                   ...openAIMessages,
                 ],

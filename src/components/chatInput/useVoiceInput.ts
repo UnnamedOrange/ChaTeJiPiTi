@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { TranslationMessage } from '../../i18n/index.js'
 import { transcribe } from '../../services/api/speech.js'
+import { calculateAsrCost } from '../../services/billing.js'
+import { addPendingSpeechCost } from '../../services/chat/speechCosts.js'
 import { startRecording, type Recording } from '../../services/speech/recorder.js'
 import { getDeepSeekApiKey } from '../../services/settings.js'
+import { createId } from '../../utils/id.js'
 import { showToast } from '../base/toastState.js'
 
 export type VoiceInputStatus = 'idle' | 'recording' | 'transcribing'
@@ -29,7 +32,7 @@ const describeRecordingError = (error: unknown): TranslationMessage => {
  * 语音输入（oneshot）：点击开始录音，再次点击结束并转写，结果交给 onText 填入输入框。
  * 转写中再次点击取消。录满 120 秒自动结束。
  */
-export const useVoiceInput = (onText: (text: string) => void) => {
+export const useVoiceInput = (sessionId: string | null, onText: (text: string) => void) => {
   const [status, setStatus] = useState<VoiceInputStatus>('idle')
   /** 本次录音已录秒数，只在录音中递增 */
   const [seconds, setSeconds] = useState(0)
@@ -75,12 +78,16 @@ export const useVoiceInput = (onText: (text: string) => void) => {
       controller = new AbortController()
       controllerRef.current = controller
       setStatus('transcribing')
-      const text = await transcribe(getDeepSeekApiKey() ?? '', audio, controller.signal)
+      const transcript = await transcribe(getDeepSeekApiKey() ?? '', audio, controller.signal)
+      addPendingSpeechCost(
+        sessionId,
+        calculateAsrCost(transcript.durationMs, Date.now(), createId())
+      )
       if (controller.signal.aborted || operationRef.current !== operation) {
         return
       }
-      if (text.trim()) {
-        onTextRef.current(text.trim())
+      if (transcript.text.trim()) {
+        onTextRef.current(transcript.text.trim())
       } else {
         showToast({ key: 'voiceInputEmpty' })
       }
@@ -94,7 +101,7 @@ export const useVoiceInput = (onText: (text: string) => void) => {
         setStatus('idle')
       }
     }
-  }, [cancel])
+  }, [sessionId, cancel])
 
   const toggle = useCallback(async () => {
     if (!AVAILABLE) {

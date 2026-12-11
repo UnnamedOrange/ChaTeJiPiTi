@@ -240,7 +240,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
   const dragging = useFileDrop(acceptFiles)
 
   /** 转写结果插入到光标处，并把光标移到插入内容之后 */
-  const voice = useVoiceInput((transcript) => {
+  const voice = useVoiceInput(sessionId, (transcript) => {
     const textarea = textareaRef.current
     const current = getDraft(sessionId).text
     const start = textarea?.selectionStart ?? current.length
