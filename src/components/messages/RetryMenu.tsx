@@ -19,6 +19,7 @@ import { useSettings } from '../../services/settings.js'
 import type { AssistantMessage } from '../../services/chat/types.js'
 import { useAnchoredPosition, useDismiss } from '../base/anchored.js'
 import { IconButton } from '../base/IconButton.js'
+import { Tooltip } from '../base/Tooltip.js'
 import { IconChevronRightOutline14, IconRefreshOutline16 } from '../base/icons.js'
 import styles from './RetryMenu.module.css'
 
@@ -145,18 +146,52 @@ export const RetryMenu = ({
     effortTarget === null ? null : normalizeThinkingEffort(effortTarget.model, thinkingEffort)
   const allEffortsSelectable = effortTarget?.model.midConvoEffort === true
 
+  const messageModel =
+    providers
+      .filter((provider) => message.providerId == null || provider.id === message.providerId)
+      .flatMap((provider) => provider.models)
+      .find((model) => model.id === message.model) ?? null
+  const messageModelName =
+    messageModel?.name ??
+    message.model ??
+    same?.model.name ??
+    t('modelPickerModel')
+  const messageEffort =
+    message.thinkingEffort ?? (message.thinking === true ? 'default' : 'off')
+  const recordedEffortLabel =
+    messageEffort === 'off'
+      ? t('usedThinkingOff')
+      : messageEffort === 'default'
+        ? t('usedThinkingDefault')
+        : t(THINKING_LEVEL_LABELS[messageEffort])
+  const effortLabel =
+    messageModel === null
+      ? recordedEffortLabel
+      : messageModel.capabilities.thinking === false
+        ? null
+        : thinkingLevelsOf(messageModel).length === 0
+          ? messageEffort === 'off'
+            ? null
+            : t('usedThinkingOn')
+          : recordedEffortLabel
+  const usedLabel =
+    effortLabel === null
+      ? t('usedModelOnly', { model: messageModelName })
+      : t('usedModel', { model: messageModelName, effort: effortLabel })
+
   return (
     <>
       <span ref={anchorRef} className={styles.anchor}>
-        <IconButton
-          icon={<IconRefreshOutline16 />}
-          tooltip={t('regenerate')}
-          tooltipPlacement="bottom"
-          disabled={disabled}
-          aria-haspopup="menu"
-          aria-expanded={open}
-          onClick={() => (open ? close() : setOpen(true))}
-        />
+        <Tooltip content={usedLabel} placement="bottom">
+          <IconButton
+            icon={<IconRefreshOutline16 />}
+            aria-label={t('regenerate')}
+            disabled={disabled}
+            aria-haspopup="menu"
+            aria-expanded={open}
+            onClick={() => (open ? close() : setOpen(true))}
+          />
+        </Tooltip>
       </span>
       {open ? (
         <div
