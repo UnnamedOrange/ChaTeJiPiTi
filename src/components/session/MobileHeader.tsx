@@ -25,6 +25,7 @@ export const MobileHeader = ({ sessionId = null }: { sessionId?: string | null }
           tone="primary"
           icon={<IconNewChatOutline20 />}
           aria-label={t('newChat')}
+          className={styles.newChat}
           onClick={newChat}
         />
       )}
