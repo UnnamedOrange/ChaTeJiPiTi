@@ -326,6 +326,10 @@
 }
 
 .md-code-block-banner {
+  /* 与思考标题一致：长代码或大图滚动时，切换栏固定在消息区顶部 */
+  position: sticky;
+  top: 0;
+  z-index: 1;
   background: var(--dsl-code-block-banner-background-color);
   display: flex;
   justify-content: space-between;
