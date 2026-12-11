@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { useTranslate } from '../i18n/index.js'
 import { refreshBalance } from '../services/balance.js'
+import { initCatalog } from '../services/catalog.js'
 import { useSettings } from '../services/settings.js'
 import { useIsMobile, useMobileViewport, usePreventPageScroll } from './viewport.js'
 import {
@@ -15,7 +16,7 @@ import { closeSearchPanel } from '../components/search/searchPanelState.js'
 import { SessionView } from '../components/session/SessionView.js'
 import { MobileHeader } from '../components/session/MobileHeader.js'
 import { Welcome } from '../components/session/Welcome.js'
-import { ensureApiKey } from '../components/settings/settingsDialogState.js'
+import { ensureAnyApiKey } from '../components/settings/settingsDialogState.js'
 import { SettingsDialog } from '../components/settings/SettingsDialog.js'
 import { Toast } from '../components/base/Toast.js'
 import { showToast } from '../components/base/toastState.js'
@@ -31,7 +32,9 @@ export const App = () => {
   const t = useTranslate()
   const isMobile = useIsMobile()
   const locale = useSettings((state) => state.locale)
-  const apiKey = useSettings((state) => state.apiKey)
+  const deepseekApiKey = useSettings(
+    (state) => state.providers.find((provider) => provider.id === 'deepseek')?.apiKey ?? null
+  )
   // 移动端侧边栏以独立抽屉管理开合状态
   const siderCollapsed = useSettings((state) => state.siderCollapsed) && !isMobile
   const ready = useChatStore((state) => state.ready)
@@ -58,10 +61,10 @@ export const App = () => {
     document.documentElement.lang = locale
   }, [locale])
 
-  // 首次打开和更换 API Key 后查询余额；同一时刻的请求由余额服务合并。
+  // 首次打开和更换 DeepSeek API Key 后查询余额；同一时刻的请求由余额服务合并。
   useEffect(() => {
     void refreshBalance()
-  }, [apiKey])
+  }, [deepseekApiKey])
 
   // 文件数、存储空间达到上限时，附件上只显示「上传失败」，原因用 toast 说明
   useEffect(() => onUploadNotice(showToast), [])
@@ -76,8 +79,10 @@ export const App = () => {
 
   useEffect(() => {
     void initChat()
-    // 首次打开先在设置里输入 API Key
-    ensureApiKey()
+    // 启动时同步开源供应商目录，已添加的供应商模型随上游更新。
+    initCatalog()
+    // 首次打开且所有凭据都为空时，才先在设置里输入 API Key
+    ensureAnyApiKey()
   }, [])
 
   return (

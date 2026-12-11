@@ -67,6 +67,28 @@ export const IconDarkOutline16 = () => (
   </svg>
 )
 
+export const IconPlusOutline16 = () => (
+  <svg width={16} height={16} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path d="M8 2.5v11M2.5 8h11" stroke="currentColor" strokeWidth={1.4} strokeLinecap="round" />
+  </svg>
+)
+
+/** 模型与供应商：中心节点加两条分支，和设置里的其他线性图标区分开。 */
+export const IconModelOutline16 = () => (
+  <svg width={16} height={16} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <circle cx="8" cy="8" r="2.1" stroke="currentColor" strokeWidth={1.2} />
+    <circle cx="3" cy="3.4" r="1.4" stroke="currentColor" strokeWidth={1.2} />
+    <circle cx="13" cy="3.4" r="1.4" stroke="currentColor" strokeWidth={1.2} />
+    <circle cx="8" cy="13" r="1.4" stroke="currentColor" strokeWidth={1.2} />
+    <path
+      d="M4.2 4.6 6.5 6.6M11.8 4.6 9.5 6.6M8 10.1v1.4"
+      stroke="currentColor"
+      strokeWidth={1.2}
+      strokeLinecap="round"
+    />
+  </svg>
+)
+
 export const IconDataOutline16 = () => (
   <svg width={16} height={16} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
     <path

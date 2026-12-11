@@ -55,7 +55,7 @@ API Key 和设置保存在浏览器 localStorage，会话及附件原件保存�
 
 [rspack.config.ts](rspack.config.ts) 默认连接 `https://api.deepseek.com`。`createConfig({ apiOrigin, devServer })` 支持自定义 API 地址和开发服务器代理。
 
-聊天默认使用 `deepseek-flash`，通过 Anthropic 兼容的 Messages / Files API 通信；语音使用 ASR / TTS 接口。请求使用搜索、链接阅读、标题和 `latest_reminder` 等扩展，接入服务需支持相应能力。附件实际支持的格式以服务端校验为准。
+默认供应商为 DeepSeek，内置模型通过 Anthropic 兼容的 Messages / Files API 通信，以保留联网搜索、链接阅读、自动标题、`latest_reminder` 与思考签名等扩展能力；语音使用 ASR / TTS 接口。设置 → 模型与供应商 可从开源 pi-ai 目录添加 Fireworks、OpenRouter 等供应商，模型与能力随上游目录更新；也可以手动填写任意 OpenAI Chat Completions 或 Anthropic Messages 兼容接口。每个模型单独声明文件、图片、搜索、思考与标题等能力，输入框和请求会按当前模型能力自动裁剪。附件实际支持的格式以服务端校验为准。
 
 ```text
 src/

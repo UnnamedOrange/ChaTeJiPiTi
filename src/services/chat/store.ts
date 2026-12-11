@@ -1,8 +1,14 @@
 import { create } from 'zustand'
 import { getAbortReason, throwIfAborted } from '../../utils/abort.js'
+import { formatSessionTitle } from '../../utils/format.js'
 import { createId } from '../../utils/id.js'
-import { ApiError, streamMessage } from '../api/client.js'
-import type { ChatModel, CreateMessageRequest } from '../api/types.js'
+import { toImagePayload, type ImagePayload } from '../../utils/imagePayload.js'
+import { ApiError, completeOpenAIMessage, streamAnthropicMessage, streamOpenAIMessage } from '../api/client.js'
+import type {
+  AnthropicMessageRequest,
+  MessageStreamEvent,
+  OpenAIToolCall,
+} from '../api/types.js'
 import { extractFileIds, getFileErrorCode, isRetryableApiError } from '../api/errors.js'
 import {
   cancelUpload,
@@ -10,12 +16,39 @@ import {
   describeUploadError,
   uploadAttachment,
   useUploads,
+  type UploadProvider,
 } from '../attachments.js'
 import { refreshBalance } from '../balance.js'
 import { withReplyCost } from '../billing.js'
-import { useSettings } from '../settings.js'
+import {
+  BUILTIN_PROVIDER_ID,
+  acceptsAttachment,
+  findModel,
+  normalizeThinkingEffort,
+  providerReady,
+  providerSelectable,
+  thinkingEffortValue,
+  type ModelSelection,
+  type Provider,
+  type ProviderModel,
+  type ThinkingEffort,
+} from '../providers.js'
+import {
+  NEW_CHAT_MODEL_KEY,
+  forgetSessionModel,
+  getDeepSeekApiKey,
+  readNewChatSettings,
+  rememberSessionModel,
+  resetSessionModels,
+  saveNewChatSettings,
+  selectModel as selectGlobalModel,
+  setSearch,
+  setThinkingEffort,
+  useSettings,
+} from '../settings.js'
 import { refreshUsage, removeSessionUsage, updateSessionUsage } from '../usage.js'
 import { appendBranch, getVisibleMessages, normalizeSession, selectVersion } from './branches.js'
+import { withSearchCitations } from './citations.js'
 import * as db from './db.js'
 import {
   clearAllDrafts,
@@ -25,12 +58,19 @@ import {
   prepareDraftMessage,
 } from './drafts.js'
 import { createLatestReminder } from './latestReminder.js'
+import { executeToolCalls } from './tools/loop.js'
+import { webFetchTool } from './tools/webFetch.js'
+import { webSearchTool } from './tools/webSearch.js'
+import { getSessionSettings } from './sessionSettings.js'
 import {
   applyEvent,
   canContinueReply,
   getContextRounds,
+  getReplyText,
   settleReply,
+  toOpenAIMessages,
   toRequestMessages,
+  type ExternalImages,
 } from './reply.js'
 import {
   toSessionSummary,
@@ -42,32 +82,156 @@ import {
   type UserMessage,
 } from './types.js'
 
-/** deepseek-flash 同时支持深度思考与图片输入 */
-const MODEL: ChatModel = 'deepseek-flash'
+/** 普通 Anthropic 兼容服务的输出上限；目录模型未声明时使用。 */
+const DEFAULT_MAX_TOKENS = 8192
+/** 思考预算必须小于输出上限。 */
+const THINKING_BUDGET = 2048
 /** 所有生成请求统一携带的助手身份说明 */
-const SYSTEM_PROMPT = '该助手为DeepSeek，由深度求索公司创造，运行在名为“喳忑激譬醍”（英文“ChaTeJiPiTi”）的前端网页中。'
+const SYSTEM_PROMPT =
+  '该助手为DeepSeek，由深度求索公司创造，运行在名为“喳忑激譬醍”（英文“ChaTeJiPiTi”）的前端网页中。'
 /** 保留最近打开的详情；当前会话、生成中及尚未成功保存的会话不淘汰。 */
 const SESSION_CACHE_LIMIT = 5
-/** 安全审核固定开启，所有请求都走扩展模式 */
+/** 安全审核固定开启，支持该能力的模型都走扩展模式 */
 const SAFETY_CHECK = { level: 'high' } as const
 /** 服务端判定 file_id 失效后，重新补传并重发的最多次数（不含首次请求） */
 const FILE_RETRY_LIMIT = 2
 /** 退避基数，第 n 次重试等待 2^n 倍；连续失败达到上限就放弃，把原始报错展示出来 */
 const FILE_RETRY_BASE_DELAY = 1000
 
-/** 阅读链接始终开启，智能搜索开关控制是否另行声明搜索工具（含边想边搜）。 */
-const serverTools = (search: boolean): CreateMessageRequest['tools'] => {
-  const tools: CreateMessageRequest['tools'] = [
-    { type: 'deepseek_read_url', name: 'deepseek_read_url' },
-  ]
-  if (search) {
+/** 阅读链接与智能搜索都按模型能力声明；搜索开关只控制是否另行声明搜索工具。 */
+const serverTools = (
+  model: ProviderModel,
+  search: boolean
+): NonNullable<AnthropicMessageRequest['tools']> => {
+  const tools: NonNullable<AnthropicMessageRequest['tools']> = []
+  if (model.capabilities.readLinks) {
+    tools.push({ type: 'deepseek_read_url', name: 'deepseek_read_url' })
+  }
+  if (search && model.capabilities.search) {
     tools.push({ type: 'deepseek_web_search', name: 'deepseek_web_search' })
   }
   return tools
 }
 
+const uploadProviderOf = (provider: Provider): UploadProvider => ({
+  id: provider.id,
+  baseUrl: provider.baseUrl,
+  apiKey: provider.apiKey ?? '',
+})
+
+/** 当前选择对应的供应商与模型；目录缺失时返回 null。 */
+const currentModel = (): { provider: Provider; model: ProviderModel } | null => {
+  const { providers, selection } = useSettings.getState()
+  return findModel(providers, selection)
+}
+
+/** 原生服务端搜索只属于 DeepSeek；其他模型复用内置 DeepSeek 的 Search API。 */
+export const modelCanSearch = (model: ProviderModel): boolean =>
+  Boolean(getDeepSeekApiKey()) &&
+  ((model.protocol === 'anthropic-messages' && model.capabilities.search) ||
+    model.protocol === 'openai-completions')
+
+/** 一条回复对应的供应商与模型；旧记录没有供应商时按内置 DeepSeek 或当前选择解析。 */
+const replyModel = (
+  reply: AssistantMessage
+): { provider: Provider; model: ProviderModel } | null => {
+  const { providers, selection } = useSettings.getState()
+  const chosen: ModelSelection | null =
+    reply.providerId && reply.model
+      ? { providerId: reply.providerId, modelId: reply.model }
+      : reply.model
+        ? { providerId: BUILTIN_PROVIDER_ID, modelId: reply.model }
+        : selection
+  return findModel(providers, chosen) ?? findModel(providers, selection)
+}
+
 /** 允许自动补标题的请求；手动重命名后取消本轮标题写入，包含主动清空标题的情况。 */
 const titleRequests = new Set<AbortController>()
+/** 每个会话最多补一次通用标题，避免失败后每次回复都重复计费。 */
+const titleAttempts = new Set<string>()
+const TITLE_PROMPT =
+  '你负责为对话生成简短标题。只输出标题本身，不要解释，不要引号，不要句号，最多 16 个汉字或 8 个英文单词。'
+const TITLE_MAX_TOKENS = 128
+
+const isPlaceholderTitle = (session: Session): boolean => {
+  const timestamp = formatSessionTitle(session.createdAt)
+  return !session.title || (timestamp !== null && session.title === timestamp)
+}
+
+const sanitizeTitle = (value: string): string =>
+  value
+    .split('\n')[0]
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s"'“”‘’《》]+|[\s"'“”‘’《》]+$/g, '')
+    .trim()
+    .slice(0, 40)
+
+/** 通用模型没有服务端标题字段，用同一模型发一次非流式短请求。 */
+const generateSessionTitle = async (
+  sessionId: string,
+  reply: AssistantMessage,
+  question: UserMessage,
+  provider: Provider,
+  model: ProviderModel
+) => {
+  const session = getSession(sessionId)
+  if (!session || !isPlaceholderTitle(session) || titleAttempts.has(sessionId)) {
+    return
+  }
+  titleAttempts.add(sessionId)
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 30_000)
+  const startedAt = Date.now()
+  try {
+    const result = await completeOpenAIMessage(
+      model.baseUrl ?? provider.baseUrl,
+      provider.apiKey ?? '',
+      {
+        model: model.id,
+        messages: [
+          { role: 'system', content: TITLE_PROMPT },
+          {
+            role: 'user',
+            content: `用户：${question.content.slice(0, 1200) || '（无文本）'}\n\n助手：${getReplyText(reply).slice(0, 2000)}`,
+          },
+        ],
+        max_tokens: TITLE_MAX_TOKENS,
+      },
+      controller.signal
+    )
+    const title = sanitizeTitle(result.content)
+    const current = getSession(sessionId)
+    if (title && current && isPlaceholderTitle(current)) {
+      updateSession(sessionId, (value) => ({ ...value, title }))
+    }
+    if (result.usage) {
+      const currentReply = getSession(sessionId)?.messages.find(
+        (message) => message.id === reply.id && message.role === 'assistant'
+      )
+      if (currentReply && currentReply.role === 'assistant') {
+        updateReply(
+          sessionId,
+          withReplyCost(
+            currentReply,
+            model.cost ?? null,
+            result.id,
+            startedAt,
+            Date.now() - startedAt
+          )
+        )
+      }
+    }
+    persist(sessionId)
+    const updated = getSession(sessionId)
+    if (updated) {
+      updateSessionUsage(updated)
+    }
+  } catch {
+    // 标题只是增强信息，失败不影响主回答
+  } finally {
+    clearTimeout(timeout)
+  }
+}
 
 type ChatState = {
   ready: boolean
@@ -272,16 +436,131 @@ export const bindChatPersistence = () => {
   }
 }
 
-/** 按当前开关创建回复：深度思考对应 thinking，智能搜索控制 deepseek_web_search。 */
-const createReply = (): AssistantMessage => {
-  const { thinking, search } = useSettings.getState()
+/** 切回会话时恢复它最后一次实际使用的模型；只选择、不发送时不改记录。 */
+const restoreSessionSettings = (session: Session) => {
+  const settings = getSessionSettings(session)
+  const current = useSettings.getState()
+  if (settings) {
+    const thinkingEffort =
+      settings.thinkingEffort ?? (settings.thinking ? 'default' : 'off')
+    if (current.thinkingEffort !== thinkingEffort) {
+      setThinkingEffort(thinkingEffort)
+    }
+    if (current.search !== settings.search) {
+      setSearch(settings.search)
+    }
+  }
+  const recorded = current.sessionModels[session.id] ?? settings?.selection
+  const found = recorded ? findModel(current.providers, recorded) : null
+  if (!recorded || !found || !providerSelectable(found.provider)) {
+    return
+  }
+  // 旧会话没有独立记录时，用最后一条回答的推断值补一次。
+  if (!current.sessionModels[session.id]) {
+    rememberSessionModel(session.id, recorded)
+  }
+  if (
+    current.selection.providerId !== recorded.providerId ||
+    current.selection.modelId !== recorded.modelId
+  ) {
+    selectGlobalModel(recorded)
+  }
+}
+
+/** 欢迎页使用自己的记录，避免从老会话切回来时被老会话的选择覆盖。 */
+const restoreNewChatModel = () => {
+  const { providers, sessionModels } = useSettings.getState()
+  const recorded = sessionModels[NEW_CHAT_MODEL_KEY]
+  const found = recorded ? findModel(providers, recorded) : null
+  if (recorded && found && providerSelectable(found.provider)) {
+    selectGlobalModel(recorded)
+  }
+}
+
+/** 欢迎页也恢复自己的思考强度与联网状态，避免继承上一个会话。 */
+const restoreNewChatSettings = () => {
+  const saved = readNewChatSettings()
+  if (!saved) {
+    return
+  }
+  const current = useSettings.getState()
+  if (current.thinkingEffort !== saved.thinkingEffort) {
+    setThinkingEffort(saved.thinkingEffort)
+  }
+  if (current.search !== saved.search) {
+    setSearch(saved.search)
+  }
+}
+
+/** 深度思考档位与联网搜索随会话保存；模型记录只由实际请求更新。 */
+const saveSessionSettings = (sessionId: string | null) => {
+  if (sessionId === null || get().importingHistory || deletingSessions.has(sessionId)) {
+    return
+  }
+  const session = getSession(sessionId)
+  const { thinkingEffort, search } = useSettings.getState()
+  const thinking = thinkingEffort !== 'off'
+  if (
+    !session ||
+    (session.settings?.thinking === thinking &&
+      session.settings.thinkingEffort === thinkingEffort &&
+      session.settings.search === search)
+  ) {
+    return
+  }
+  updateSession(sessionId, (current) => ({
+    ...current,
+    settings: { ...current.settings, thinking, thinkingEffort, search },
+  }))
+  persist(sessionId)
+}
+
+/** 选择思考档位并随会话保存，切回会话时恢复。 */
+export const selectSessionThinking = (sessionId: string | null, effort: ThinkingEffort) => {
+  setThinkingEffort(effort)
+  if (sessionId === null) {
+    saveNewChatSettings({ thinkingEffort: effort, search: useSettings.getState().search })
+  } else {
+    saveSessionSettings(sessionId)
+  }
+}
+
+/** 联网搜索随会话保存，切回会话时恢复；模型不支持时请求构造会忽略。 */
+export const toggleSessionSearch = (sessionId: string | null) => {
+  const search = !useSettings.getState().search
+  setSearch(search)
+  if (sessionId === null) {
+    saveNewChatSettings({ thinkingEffort: useSettings.getState().thinkingEffort, search })
+  } else {
+    saveSessionSettings(sessionId)
+  }
+}
+
+/** 选择模型只改当前界面；欢迎页会单独记录，老会话等到真正请求时才更新。 */
+export const selectSessionModel = (sessionId: string | null, selection: ModelSelection) => {
+  selectGlobalModel(selection)
+  if (sessionId === null) {
+    rememberSessionModel(NEW_CHAT_MODEL_KEY, selection)
+  }
+}
+
+/** 按当前选择创建回复；目录缺失时返回 null，由调用方拒绝发送。 */
+const createReply = (): AssistantMessage | null => {
+  const { thinkingEffort, search } = useSettings.getState()
+  const selected = currentModel()
+  if (!selected) {
+    return null
+  }
+  const effort = normalizeThinkingEffort(selected.model, thinkingEffort)
   return {
     id: createId(),
     role: 'assistant',
     createdAt: Date.now(),
-    model: MODEL,
-    thinking,
-    search,
+    providerId: selected.provider.id,
+    model: selected.model.id,
+    thinking: effort !== 'off',
+    thinkingEffort: effort,
+    search: search && modelCanSearch(selected.model),
     prefix: true,
     status: 'pending',
     blocks: [],
@@ -321,6 +600,10 @@ export const initChat = (): Promise<void> => {
       const summaries = await db.loadSessionSummaries()
       if (epoch === historyEpoch) {
         set({ ready: true, sessions: sortSessions(summaries) })
+        if (get().activeId === null) {
+          restoreNewChatModel()
+          restoreNewChatSettings()
+        }
       }
     } catch (error) {
       if (epoch === historyEpoch) {
@@ -367,6 +650,9 @@ const ensureSessionLoaded = (id: string): Promise<void> => {
       const session = sameSummary(settled, summary) ? settled : { ...settled, ...summary }
       touchSession(id)
       set((state) => ({ sessionCache: { ...state.sessionCache, [id]: session } }))
+      if (get().activeId === id) {
+        restoreSessionSettings(session)
+      }
       if (session !== stored) {
         persist(id)
       }
@@ -436,6 +722,8 @@ export const replaceHistory = async (write: () => Promise<void>): Promise<number
     unsavedSessions.clear()
     pendingFiles.clear()
     clearAllDrafts()
+    resetSessionModels()
+    titleAttempts.clear()
     set({
       ready: true,
       initError: false,
@@ -445,6 +733,7 @@ export const replaceHistory = async (write: () => Promise<void>): Promise<number
       sessionSaveErrors: {},
       activeId: null,
     })
+    restoreNewChatModel()
     void refreshUsage()
     return summaries.length
   } finally {
@@ -463,6 +752,8 @@ export const replaceHistory = async (write: () => Promise<void>): Promise<number
 export const newChat = () => {
   if (!get().importingHistory) {
     set({ activeId: null })
+    restoreNewChatModel()
+    restoreNewChatSettings()
     trimSessionCache()
   }
 }
@@ -471,6 +762,10 @@ export const selectSession = (id: string) => {
   if (!get().importingHistory && get().sessions.some((session) => session.id === id)) {
     touchSession(id)
     set({ activeId: id })
+    const session = getSession(id)
+    if (session) {
+      restoreSessionSettings(session)
+    }
     void ensureSessionLoaded(id)
     trimSessionCache()
   }
@@ -543,6 +838,12 @@ const removeSessionData = async (id: string): Promise<boolean> => {
       activeId: state.activeId === id ? null : state.activeId,
     }))
     removeSessionUsage(id)
+    forgetSessionModel(id)
+    titleAttempts.delete(id)
+    if (get().activeId === null) {
+      restoreNewChatModel()
+      restoreNewChatSettings()
+    }
     return true
   } catch (error) {
     db.reportStorageError('delete session')(error)
@@ -570,12 +871,32 @@ export const sendMessage = (targetSessionId: string | null) => {
   if (get().importingHistory || !get().ready) {
     return false
   }
-  const prepared = prepareDraftMessage(getDraft(targetSessionId), useUploads.getState().tasks)
+  const selected = currentModel()
+  if (!selected) {
+    return false
+  }
+  const draft = getDraft(targetSessionId)
+  // 当前模型不接受的附件不能悄悄丢掉；界面会提示先移除或换回支持的模型。
+  if (draft.attachments.some((file) => !acceptsAttachment(selected.model, file.isImage))) {
+    return false
+  }
+  const prepared = prepareDraftMessage(
+    draft,
+    useUploads.getState().tasks,
+    selected.model.capabilities.files,
+    selected.provider.id
+  )
   if (!prepared) {
     return false
   }
   const { text, files } = prepared
   const now = Date.now()
+  if (targetSessionId === null) {
+    const { thinkingEffort, search } = useSettings.getState()
+    saveNewChatSettings({ thinkingEffort, search })
+  }
+  /** 不支持自动标题的模型用当前系统时间命名新会话；支持时留给服务端生成智能标题。 */
+  const timeTitled = !selected.model.capabilities.title
   let sessionId = targetSessionId
   if (
     sessionId !== null &&
@@ -584,13 +905,20 @@ export const sendMessage = (targetSessionId: string | null) => {
     return false
   }
   if (sessionId === null) {
+    const { thinkingEffort, search } = useSettings.getState()
+    const effort = normalizeThinkingEffort(selected.model, thinkingEffort)
     const session: Session = {
       id: createId(),
-      title: '',
+      title: timeTitled ? (formatSessionTitle(now) ?? '') : '',
       createdAt: now,
       updatedAt: now,
       messages: [],
       rootMessageId: null,
+      settings: {
+        thinking: effort !== 'off',
+        thinkingEffort: effort,
+        search,
+      },
     }
     sessionId = session.id
     touchSession(session.id)
@@ -604,16 +932,25 @@ export const sendMessage = (targetSessionId: string | null) => {
   if (!current) {
     return false
   }
+  saveSessionSettings(sessionId)
+  // 不支持标题扩展的模型补上当前时间。
+  if (timeTitled && !current.title) {
+    const title = formatSessionTitle(now)
+    if (title) {
+      updateSession(sessionId, (session) => (session.title ? session : { ...session, title }))
+    }
+  }
   const history = getVisibleMessages(current)
   const question: UserMessage = {
     id: createId(),
     role: 'user',
     content: text,
-    files: files.map(({ id, serverId, name, size, isImage, mimeType }) => ({
+    files: files.map(({ id, serverId, serverProviderId, name, size, isImage, mimeType }) => ({
       id,
       serverId,
-      // 草稿附件已上传成功，每张图片都在上传前检查过长边，超限的已缩小。
-      imageSizeChecked: isImage,
+      ...(serverProviderId ? { serverProviderId } : {}),
+      // Files API 的上传副本已在草稿阶段检查过长边；其他模型不经过 Files API。
+      imageSizeChecked: isImage && serverId !== null,
       name,
       size,
       isImage,
@@ -622,6 +959,9 @@ export const sendMessage = (targetSessionId: string | null) => {
     createdAt: now,
   }
   const reply = createReply()
+  if (!reply) {
+    return false
+  }
   updateSession(sessionId, (session) => ({
     ...appendBranch(session, history.at(-1)?.id ?? null, [question, reply]),
     updatedAt: now,
@@ -656,6 +996,9 @@ export const regenerateReply = (sessionId: string, messageId?: string) => {
   }
   const history = path.slice(0, index - 1)
   const reply = createReply()
+  if (!reply) {
+    return
+  }
   updateSession(sessionId, (s) => ({
     ...appendBranch(s, question.id, [reply]),
     updatedAt: Date.now(),
@@ -688,6 +1031,9 @@ export const editMessage = (sessionId: string, messageId: string, content: strin
     createdAt: Date.now(),
   }
   const reply = createReply()
+  if (!reply) {
+    return false
+  }
   updateSession(sessionId, (s) => ({
     ...appendBranch(s, path[index - 1]?.id ?? null, [question, reply]),
     updatedAt: Date.now(),
@@ -728,12 +1074,20 @@ export const continueReply = (sessionId: string, messageId: string) => {
   ) {
     return
   }
-  const { thinking, search } = useSettings.getState()
+  const { search, providers, selection } = useSettings.getState()
+  const chosen = replyModel(previous) ?? findModel(providers, selection)
+  if (!chosen) {
+    return
+  }
+  const previousEffort = previous.thinkingEffort ?? (previous.thinking ? 'default' : 'off')
+  const effort = normalizeThinkingEffort(chosen.model, previousEffort)
   const reply: AssistantMessage = {
     ...previous,
-    // 未记录请求配置的回复，续写时使用默认模型和当前开关。
-    model: previous.model ?? MODEL,
-    thinking: previous.thinking ?? thinking,
+    // 未记录请求配置的回复，续写时使用当前选择。
+    providerId: previous.providerId ?? chosen.provider.id,
+    model: previous.model ?? chosen.model.id,
+    thinking: effort !== 'off',
+    thinkingEffort: effort,
     search: previous.search ?? search,
     status: 'pending',
     stopReason: undefined,
@@ -774,11 +1128,17 @@ export const retryUpload = (sessionId: string, messageId: string) => {
 
 type Request = { history: Message[]; question: UserMessage; prefix?: AssistantMessage }
 
+/** 把独立 Search API 的结果组装成现有搜索块，复用步骤、来源面板与历史归档。 */
+
 /**
  * 将 serverId 写回所有引用同一附件的消息。传入 null 会清除超限旧图的 ID，触发补传。
  * 尺寸标记随有效 ID 保存，因为本地保留的是原图，刷新后可以直接复用已检查的上传副本。
  */
-const saveServerIds = (sessionId: string, serverIds: ReadonlyMap<string, string | null>) => {
+const saveServerIds = (
+  sessionId: string,
+  serverIds: ReadonlyMap<string, string | null>,
+  providerId: string
+) => {
   if (serverIds.size === 0) {
     return
   }
@@ -792,7 +1152,14 @@ const saveServerIds = (sessionId: string, serverIds: ReadonlyMap<string, string 
               const serverId = serverIds.get(file.id)
               return serverId === undefined
                 ? file
-                : { ...file, serverId, imageSizeChecked: file.isImage && serverId !== null }
+                : {
+                    ...file,
+                    serverId,
+                    ...(serverId === null
+                      ? { serverProviderId: null }
+                      : { serverProviderId: providerId }),
+                    imageSizeChecked: file.isImage && serverId !== null,
+                  }
             }),
           }
         : message
@@ -802,22 +1169,27 @@ const saveServerIds = (sessionId: string, serverIds: ReadonlyMap<string, string 
 }
 
 /**
- * 附件的服务端 id：已有直接用；正在上传的等待同一任务；否则读取本地原件补传。
+ * 附件的服务端 id：同一供应商已有 ID 直接用；正在上传的等待同一任务；否则读取本地原件补传。
  * 本地也没有原件（导入的文档附件只有元数据）时返回 null，该附件只展示、不进入请求。
  */
-const ensureServerId = async (apiKey: string, file: FileAttachment): Promise<string | null> => {
-  if (file.serverId) {
+const ensureServerId = async (
+  provider: UploadProvider,
+  file: FileAttachment
+): Promise<string | null> => {
+  // 旧记录没有 serverProviderId，只可能来自内置 DeepSeek 的 Files API。
+  const owner = file.serverProviderId ?? BUILTIN_PROVIDER_ID
+  if (file.serverId && owner === provider.id) {
     return file.serverId
   }
   const task = useUploads.getState().tasks[file.id]
-  if (task?.status === 'done') {
+  if (task?.status === 'done' && task.providerId === provider.id) {
     return task.serverId
   }
   const blob = await db.loadFile(file.id)
   if (!blob) {
     return null
   }
-  return uploadAttachment(apiKey, file.id, blob, file.name, file.isImage)
+  return uploadAttachment(provider, file.id, blob, file.name, file.isImage)
 }
 
 /** 用会话里的最新消息替换请求快照：重传前会重置附件的 serverId，快照必须跟着更新 */
@@ -836,18 +1208,60 @@ const refreshRequest = (sessionId: string, request: Request): Request => {
   }
 }
 
+/** 读取附件本地原件：本次发送的原件还在内存里，历史附件从 IndexedDB 取。 */
+const loadLocalFile = async (sessionId: string, fileId: string): Promise<Blob | undefined> =>
+  pendingFiles.get(sessionId)?.find((file) => file.id === fileId)?.blob ?? db.loadFile(fileId)
+
+/**
+ * 支持内联图片的模型：本地原件转成 base64，按附件本地 id 索引。
+ * 本轮与上下文轮次的图片都会携带，多轮追问能引用之前的图片；
+ * 没有本地原件的导入附件、无法解码的图片不进入请求。
+ */
+const prepareInlineImages = async (
+  sessionId: string,
+  request: Request,
+  signal: AbortSignal
+): Promise<ExternalImages> => {
+  const images = new Map<string, ImagePayload>()
+  const files = [
+    ...request.question.files,
+    ...getContextRounds(request.history).flatMap(([user]) => user.files),
+  ]
+  for (const file of files) {
+    if (!file.isImage || images.has(file.id)) {
+      continue
+    }
+    throwIfAborted(signal)
+    const blob = await loadLocalFile(sessionId, file.id)
+    if (!blob) {
+      continue
+    }
+    const image = await toImagePayload(blob, signal).catch(() => null)
+    throwIfAborted(signal)
+    if (image) {
+      images.set(file.id, image)
+    }
+  }
+  return images
+}
+
 /**
  * 发送前补齐附件的 serverId。
  * - 本轮提问的附件并行补齐，任一失败则整体失败，已成功的照常写回，重试时复用成功结果；
  * - 历史轮次（仅进入上下文的）中没有 serverId 的附件，多为导入的图片：从最新的消息往前逐张补传，
  *   失败静默跳过，该附件不进入本次请求，下次发送时再试。
  */
-const prepareFiles = async (sessionId: string, request: Request, signal: AbortSignal) => {
+const prepareFiles = async (
+  sessionId: string,
+  request: Request,
+  signal: AbortSignal,
+  provider: Provider
+) => {
   const epoch = historyEpoch
   // 服务端判定 file_id 失效时会清掉会话里的 serverId，先用最新消息替换请求快照，
   // 否则快照里仍是旧 id，补传会直接复用它。
   request = refreshRequest(sessionId, request)
-  const apiKey = useSettings.getState().apiKey ?? ''
+  const upload = uploadProviderOf(provider)
   const serverIds = new Map<string, string>()
   // 停止生成立即生效；上传本身不取消（输入框与其他消息可能共用同一任务），完成后照常写回 serverId
   const aborted = new Promise<never>((_, reject) => {
@@ -860,20 +1274,20 @@ const prepareFiles = async (sessionId: string, request: Request, signal: AbortSi
   ]
   const checked = await Promise.race([checkImageFileIds(files, signal), aborted])
   if (checked.size > 0) {
-    saveServerIds(sessionId, checked)
+    saveServerIds(sessionId, checked, provider.id)
     request = refreshRequest(sessionId, request)
   }
   const uploads = Promise.allSettled(
     request.question.files.map(async (file) => {
-      const serverId = await ensureServerId(apiKey, file)
-      if (serverId && serverId !== file.serverId) {
+      const serverId = await ensureServerId(upload, file)
+      if (serverId && (serverId !== file.serverId || file.serverProviderId !== provider.id)) {
         serverIds.set(file.id, serverId)
       }
     })
   )
   void uploads.then(() => {
     if (epoch === historyEpoch) {
-      saveServerIds(sessionId, serverIds)
+      saveServerIds(sessionId, serverIds, provider.id)
     }
   })
   const results = await Promise.race([uploads, aborted])
@@ -885,7 +1299,11 @@ const prepareFiles = async (sessionId: string, request: Request, signal: AbortSi
   const pending = new Map<string, FileAttachment>()
   for (const [user] of getContextRounds(request.history).reverse()) {
     for (const file of user.files) {
-      if (!file.serverId && !serverIds.has(file.id) && !pending.has(file.id)) {
+      if (
+        (!file.serverId || (file.serverProviderId ?? BUILTIN_PROVIDER_ID) !== provider.id) &&
+        !serverIds.has(file.id) &&
+        !pending.has(file.id)
+      ) {
         pending.set(file.id, file)
       }
     }
@@ -893,10 +1311,10 @@ const prepareFiles = async (sessionId: string, request: Request, signal: AbortSi
   for (const file of pending.values()) {
     throwIfAborted(signal)
     try {
-      const serverId = await Promise.race([ensureServerId(apiKey, file), aborted])
+      const serverId = await Promise.race([ensureServerId(upload, file), aborted])
       if (serverId) {
         serverIds.set(file.id, serverId)
-        saveServerIds(sessionId, new Map([[file.id, serverId]]))
+        saveServerIds(sessionId, new Map([[file.id, serverId]]), provider.id)
       }
     } catch {
       throwIfAborted(signal)
@@ -962,7 +1380,7 @@ const reuploadInvalidatedFiles = (sessionId: string, request: Request, error: un
       }
       localIds.push(file.id)
       changed = true
-      return { ...file, serverId: null }
+      return { ...file, serverId: null, serverProviderId: null }
     })
     return changed ? { ...message, files } : message
   })
@@ -994,13 +1412,54 @@ const waitForRetry = (attempt: number, signal: AbortSignal) =>
   })
 
 /**
- * 请求并消费流：先补齐附件的 serverId，再发请求；流式增量按动画帧刷新内存，完成、失败或停止后落盘。
- * 补传失败时回复记为 upload 错误，可重试。
+ * 请求并消费流：先按模型能力补齐附件，再发请求；流式增量按动画帧刷新内存，完成、失败或停止后落盘。
+ * 支持 Files API 的模型补齐 serverId，支持图片的模型把本地原件转成 base64；附件失败时回复记为 upload 错误，可重试。
  * 服务端判定 file_id 失效时重新补传后重发，退避重试且次数有上限，超过则按原始报错收尾。
  */
 const streamReply = async (sessionId: string, initial: AssistantMessage, request: Request) => {
+  const selected = replyModel(initial)
+  if (!selected) {
+    updateReply(sessionId, {
+      ...initial,
+      status: 'error',
+      error: { kind: 'protocol', message: '', localMessage: { key: 'modelUnavailable' } },
+    })
+    persist(sessionId)
+    return
+  }
+  const { provider, model } = selected
+  rememberSessionModel(sessionId, { providerId: provider.id, modelId: model.id })
+  const thinkingEffort = normalizeThinkingEffort(
+    model,
+    initial.thinkingEffort ?? (initial.thinking ? 'default' : 'off')
+  )
+  const thinking = thinkingEffort !== 'off'
+  if (initial.thinking !== thinking || initial.thinkingEffort !== thinkingEffort) {
+    initial = { ...initial, thinking, thinkingEffort }
+  }
+  if (!providerReady(provider)) {
+    updateReply(sessionId, {
+      ...initial,
+      status: 'error',
+      error: { kind: 'protocol', message: '', localMessage: { key: 'providerKeyMissing' } },
+    })
+    persist(sessionId)
+    return
+  }
   const controller = new AbortController()
-  if (!getSession(sessionId)?.title) {
+  const capabilities = model.capabilities
+  const anthropic = model.protocol === 'anthropic-messages'
+  const usesFiles = anthropic && capabilities.files
+  const usesInlineImages = !usesFiles && capabilities.images
+  const usesServerTools = anthropic && (capabilities.search || capabilities.readLinks)
+  // 支持标题扩展的模型沿用智能标题；其他模型留下的时间标题也允许被替换。
+  const titleSession = getSession(sessionId)
+  const timestampTitle = titleSession ? formatSessionTitle(titleSession.createdAt) : null
+  const needsTitle =
+    anthropic &&
+    capabilities.title &&
+    (!titleSession?.title || (timestampTitle !== null && titleSession.title === timestampTitle))
+  if (needsTitle) {
     titleRequests.add(controller)
   }
   set((state) => ({ streaming: { ...state.streaming, [sessionId]: controller } }))
@@ -1022,62 +1481,228 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
       let preparing = true
       let receivedContent = false
       try {
-        const prepared = await prepareFiles(sessionId, request, controller.signal)
+        // 支持 Files API 的模型补齐 serverId；其他模型不回传文件块，图片由本地原件转成 base64。
+        const prepared = usesFiles
+          ? await prepareFiles(sessionId, request, controller.signal, provider)
+          : refreshRequest(sessionId, request)
+        const images: ExternalImages = usesInlineImages
+          ? await prepareInlineImages(sessionId, prepared, controller.signal)
+          : new Map()
         preparing = false
         // 附件就绪后获取本轮信息；续写沿用原回答快照，重新生成的快照独立保存。
-        const latestReminder = prepared.prefix
-          ? prepared.prefix.latestReminder
-          : createLatestReminder(useSettings.getState())
+        // 不支持 latest_reminder 的模型不生成也不写入本机快照。
+        const latestReminder =
+          anthropic && capabilities.latestReminder
+            ? prepared.prefix
+              ? prepared.prefix.latestReminder
+              : createLatestReminder(useSettings.getState())
+            : undefined
         reply = { ...reply, latestReminder }
         updateReply(sessionId, reply)
         persist(sessionId)
-        const messages = toRequestMessages(
-          prepared.history,
-          prepared.question,
-          prepared.prefix,
-          initial.thinking ?? false,
-          latestReminder
-        )
-        requestAt = Date.now()
-        const events = streamMessage(
-          useSettings.getState().apiKey ?? '',
-          {
-            model: initial.model ?? MODEL,
-            system: SYSTEM_PROMPT,
-            messages,
-            thinking: { type: initial.thinking ? 'enabled' : 'disabled' },
-            safety_check: SAFETY_CHECK,
-            tools: serverTools(initial.search ?? false),
-            ...(titleRequests.has(controller) ? { title: { enabled: true } } : {}),
-          },
-          controller.signal
-        )
-        const blockIndexes = new Map<number, number>()
-        for await (const event of events) {
-          if (event.type === 'message_start') {
-            requestId = event.message.id
-          }
-          receivedContent ||= event.type === 'content_block_start'
-          if (
-            event.type === 'message_delta' &&
-            (event.delta.stop_reason === 'end_turn' || event.delta.stop_reason === 'max_tokens') &&
-            event.delta.title?.trim() &&
-            titleRequests.has(controller) &&
-            !controller.signal.aborted &&
-            !get().importingHistory
-          ) {
-            const title = event.delta.title.trim()
-            updateSession(sessionId, (session) => (session.title ? session : { ...session, title }))
-            titleRequests.delete(controller)
-          }
-          reply = applyEvent(reply, event, Date.now(), blockIndexes)
-          if (document.visibilityState === 'hidden') {
-            flush()
-          } else {
-            frame ||= requestAnimationFrame(flush)
+        const messages = toRequestMessages(prepared.history, prepared.question, {
+          files: usesFiles,
+          images: usesInlineImages,
+          serverTools: usesServerTools,
+          thinking,
+          imagesMap: images,
+          latestReminder,
+          prefix: prepared.prefix,
+        })
+        const maxTokens = model.maxTokens ?? DEFAULT_MAX_TOKENS
+        const reasoningEffort = thinkingEffortValue(model, thinkingEffort)
+        const serverToolList = usesServerTools ? serverTools(model, initial.search ?? false) : []
+        const openAIMessages = toOpenAIMessages(messages)
+        const searchKey = getDeepSeekApiKey()
+        const toolExecutors =
+          !anthropic && searchKey
+            ? [webFetchTool, ...(initial.search === true ? [webSearchTool] : [])]
+            : []
+        const usedTools = new Set<string>()
+        let toolRound = 0
+        let searchRound = 0
+        const MAX_TOOL_ROUNDS = 20
+        const MAX_SEARCH_ROUNDS = 6
+
+        const consume = async (events: AsyncGenerator<MessageStreamEvent>) => {
+          const blockIndexes = new Map<number, number>()
+          for await (const event of events) {
+            if (event.type === 'message_start') {
+              requestId = event.message.id
+            }
+            receivedContent ||= event.type === 'content_block_start'
+            if (
+              event.type === 'message_delta' &&
+              (event.delta.stop_reason === 'end_turn' || event.delta.stop_reason === 'max_tokens') &&
+              event.delta.title?.trim() &&
+              titleRequests.has(controller) &&
+              !controller.signal.aborted &&
+              !get().importingHistory
+            ) {
+              const title = event.delta.title.trim()
+              updateSession(sessionId, (session) => {
+                const timestampTitle = formatSessionTitle(session.createdAt)
+                return !session.title || (timestampTitle !== null && session.title === timestampTitle)
+                  ? { ...session, title }
+                  : session
+              })
+              titleRequests.delete(controller)
+            }
+            reply = applyEvent(reply, event, Date.now(), blockIndexes)
+            if (document.visibilityState === 'hidden') {
+              flush()
+            } else {
+              frame ||= requestAnimationFrame(flush)
+            }
+
           }
         }
-        reply = settleReply(reply, 'done', Date.now())
+
+
+        if (model.protocol === 'anthropic-messages') {
+          await consume(
+            streamAnthropicMessage(
+              model.baseUrl ?? provider.baseUrl,
+              provider.apiKey ?? '',
+              {
+                model: model.id,
+                ...(provider.source === 'builtin' ? {} : { max_tokens: maxTokens }),
+                system: SYSTEM_PROMPT,
+                messages,
+                ...(capabilities.thinking
+                  ? {
+                      thinking: thinking
+                        ? {
+                            type: 'enabled' as const,
+                            ...(provider.source === 'builtin'
+                              ? {}
+                              : {
+                                  budget_tokens: Math.min(
+                                    THINKING_BUDGET,
+                                    Math.max(1, maxTokens - 1)
+                                  ),
+                                }),
+                          }
+                        : { type: 'disabled' as const },
+                    }
+                  : {}),
+                ...(thinking && reasoningEffort !== undefined
+                  ? { output_config: { effort: reasoningEffort } }
+                  : {}),
+                ...(serverToolList.length > 0 ? { tools: serverToolList } : {}),
+                ...(capabilities.safetyCheck ? { safety_check: SAFETY_CHECK } : {}),
+                ...(titleRequests.has(controller) ? { title: { enabled: true } } : {}),
+              },
+              controller.signal,
+              { version: provider.source !== 'builtin' }
+            )
+          )
+          reply = settleReply(reply, 'done', Date.now())
+          break
+        }
+
+        for (;;) {
+          let toolCalls: OpenAIToolCall[] = []
+          requestAt = Date.now()
+          requestId = undefined
+          await consume(
+            streamOpenAIMessage(
+              model.baseUrl ?? provider.baseUrl,
+              provider.apiKey ?? '',
+              {
+                model: model.id,
+                messages: [
+                  {
+                    role: 'system',
+                    content:
+                      usedTools.size > 0
+                        ? [
+                            SYSTEM_PROMPT,
+                            ...toolExecutors.flatMap((tool) =>
+                              usedTools.has(tool.definition.function.name) && tool.systemPrompt
+                                ? [tool.systemPrompt]
+                                : []
+                            ),
+                          ].join('\n\n')
+                        : SYSTEM_PROMPT,
+                  },
+                  ...openAIMessages,
+                ],
+                max_tokens: maxTokens,
+                ...(reasoningEffort === undefined
+                  ? {}
+                  : { reasoning_effort: reasoningEffort }),
+                ...(toolExecutors.length > 0
+                  ? {
+                      tools: toolExecutors.map((tool) => tool.definition),
+                      tool_choice: 'auto' as const,
+                    }
+                  : {}),
+                stream_options: { include_usage: true },
+              },
+              controller.signal,
+              (calls) => {
+                toolCalls = calls
+              }
+            )
+          )
+          if (toolExecutors.length === 0 || toolCalls.length === 0) {
+            reply = settleReply(reply, 'done', Date.now())
+            break
+          }
+          if (toolRound >= MAX_TOOL_ROUNDS) {
+            reply = settleReply(reply, 'error', Date.now(), {
+              kind: 'protocol',
+              message: 'tool loop exceeded',
+            })
+            break
+          }
+          if (toolCalls.some((call) => call.function.name === 'web_search')) {
+            if (searchRound >= MAX_SEARCH_ROUNDS) {
+              reply = settleReply(reply, 'error', Date.now(), {
+                kind: 'protocol',
+                message: 'web search loop exceeded',
+              })
+              break
+            }
+            searchRound += 1
+          }
+          toolRound += 1
+          reply = withReplyCost(
+            reply,
+            model.cost ?? null,
+            requestId,
+            requestAt,
+            requestAt > 0 ? Date.now() - requestAt : undefined
+          )
+          requestId = undefined
+          requestAt = 0
+          const executed = await executeToolCalls(
+            toolCalls,
+            toolExecutors,
+            { apiKey: searchKey ?? '', originalQuestion: prepared.question.content },
+            controller.signal,
+            (blocks) => {
+              reply = { ...reply, blocks: [...reply.blocks, ...blocks] }
+              updateReply(sessionId, reply)
+              flush()
+              persist(sessionId)
+            }
+          )
+          openAIMessages.push(...executed.messages)
+          reply = {
+            ...reply,
+            blocks: [...reply.blocks, ...executed.blocks],
+            ...(executed.costs.length > 0
+              ? { toolCosts: [...(reply.toolCosts ?? []), ...executed.costs] }
+              : {}),
+          }
+          for (const name of executed.used) {
+            usedTools.add(name)
+          }
+          updateReply(sessionId, reply)
+          persist(sessionId)
+        }
         break
       } catch (error) {
         if (controller.signal.aborted) {
@@ -1096,12 +1721,14 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
         // 附件失效：重新补传后重发。收到过内容块（含丢弃的客户端工具）后不自动重发。
         if (
           attempt < FILE_RETRY_LIMIT &&
+          usesFiles &&
           !receivedContent &&
           reuploadInvalidatedFiles(sessionId, request, error)
         ) {
           // 失败请求可能已经产生用量，先记账再重发；下一请求用自己的 ID 单独记录。
           reply = withReplyCost(
             reply,
+            model.cost ?? null,
             requestId,
             requestAt,
             requestAt > 0 ? Date.now() - requestAt : undefined
@@ -1138,9 +1765,13 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
     titleRequests.delete(controller)
     streamFlushes.delete(sessionId)
     cancelAnimationFrame(frame)
+    if (!anthropic) {
+      reply = withSearchCitations(reply)
+    }
     // 结束时一并记录本次请求耗时，随费用快照落盘，用于展示吞吐量。
     reply = withReplyCost(
       reply,
+      model.cost ?? null,
       requestId,
       requestAt,
       requestAt > 0 ? Date.now() - requestAt : undefined
@@ -1161,5 +1792,13 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
         updateSessionUsage(session)
       }
     })
+    if (
+      (reply.status === 'done' || reply.status === 'stopped') &&
+      model.protocol === 'openai-completions' &&
+      !capabilities.title &&
+      (reply.status === 'stopped' || getReplyText(reply).trim().length > 0)
+    ) {
+      void generateSessionTitle(sessionId, reply, request.question, provider, model)
+    }
   }
 }

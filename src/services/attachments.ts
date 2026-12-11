@@ -13,6 +13,8 @@ import { ACCEPT_FILE_EXTS } from './uploadExts.js'
 export const ACCEPTED_EXTS = ACCEPT_FILE_EXTS
 /** 选择文件对话框的过滤条件 */
 export const ACCEPT = ACCEPTED_EXTS.map((ext) => `.${ext}`).join(',')
+/** 只支持图片输入的模型允许的扩展名 */
+export const ACCEPT_IMAGE = ['png', 'jpg', 'jpeg', 'gif', 'webp'].map((ext) => `.${ext}`).join(',')
 /** 单文件大小上限与 Files API 一致 */
 export const MAX_SIZE_MB = 64
 /** 按 user_data 上传的文件（纯文本、代码、表格、电子书）原文件上限更小 */
@@ -120,9 +122,16 @@ const next = () => {
   }
 }
 
+/** 上传目标：只有声明 Files API 能力的模型才会创建上传任务。 */
+export type UploadProvider = {
+  id: string
+  baseUrl: string
+  apiKey: string
+}
+
 /** 排队上传，最多同时上传 MAX_CONCURRENT 个；排队期间中止的任务不会发出请求 */
 const enqueueUpload = (
-  apiKey: string,
+  provider: UploadProvider,
   file: Blob,
   name: string,
   isImage: boolean,
@@ -136,7 +145,17 @@ const enqueueUpload = (
       }
       try {
         const body = file instanceof File ? file : new File([file], name, { type: file.type })
-        resolve((await uploadFile(apiKey, body, getUploadPurpose(name, isImage), signal)).id)
+        resolve(
+          (
+            await uploadFile(
+              provider.baseUrl,
+              provider.apiKey,
+              body,
+              getUploadPurpose(name, isImage),
+              signal
+            )
+          ).id
+        )
       } catch (error) {
         reject(error)
       }
@@ -150,9 +169,9 @@ const enqueueUpload = (
  * 任务只在内存里，历史附件补传未完成时，刷新后会在下次请求前重新上传。
  */
 export type UploadTask =
-  | { status: 'uploading' }
-  | { status: 'done'; serverId: string }
-  | { status: 'error'; error: TranslationMessage; retryable: boolean }
+  | { status: 'uploading'; providerId: string }
+  | { status: 'done'; serverId: string; providerId: string }
+  | { status: 'error'; error: TranslationMessage; retryable: boolean; providerId: string }
 
 type UploadState = { tasks: Record<string, UploadTask> }
 
@@ -165,25 +184,29 @@ const setTask = (id: string, task: UploadTask | null) =>
       : Object.fromEntries(Object.entries(state.tasks).filter(([key]) => key !== id)),
   }))
 
-const pending = new Map<string, { promise: Promise<string>; controller: AbortController }>()
+const pending = new Map<
+  string,
+  { providerId: string; promise: Promise<string>; controller: AbortController }
+>()
 
-/** 开始（或复用进行中的）上传，返回服务端 file_id；失败时任务记为 error 并抛出原错误 */
+/** 开始（或复用同一供应商进行中的）上传，返回服务端 file_id；失败时任务记为 error 并抛出原错误 */
 export const uploadAttachment = (
-  apiKey: string,
+  provider: UploadProvider,
   id: string,
   blob: Blob,
   name: string,
   isImage: boolean
 ): Promise<string> => {
   const current = pending.get(id)
-  if (current) {
+  if (current?.providerId === provider.id) {
     return current.promise
   }
+  current?.controller.abort()
   const controller = new AbortController()
-  setTask(id, { status: 'uploading' })
-  const promise = enqueueUpload(apiKey, blob, name, isImage, controller.signal)
+  setTask(id, { status: 'uploading', providerId: provider.id })
+  const promise = enqueueUpload(provider, blob, name, isImage, controller.signal)
     .then((serverId) => {
-      setTask(id, { status: 'done', serverId })
+      setTask(id, { status: 'done', serverId, providerId: provider.id })
       return serverId
     })
     .catch((error: unknown) => {
@@ -194,6 +217,7 @@ export const uploadAttachment = (
           status: 'error',
           error: describeUploadError(error),
           retryable: isRetryableApiError(error),
+          providerId: provider.id,
         })
         const notice = describeUploadQuota(error)
         if (notice) {
@@ -204,8 +228,12 @@ export const uploadAttachment = (
       }
       throw error
     })
-    .finally(() => pending.delete(id))
-  pending.set(id, { promise, controller })
+    .finally(() => {
+      if (pending.get(id)?.promise === promise) {
+        pending.delete(id)
+      }
+    })
+  pending.set(id, { providerId: provider.id, promise, controller })
   return promise
 }
 

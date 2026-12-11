@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { ApiError, verifyApiKey } from '../../services/api/client.js'
 import { classifyApiError } from '../../services/api/errors.js'
-import { setApiKey } from '../../services/settings.js'
+import { BUILTIN_PROVIDER_ID } from '../../services/providers.js'
+import { setProviderApiKey } from '../../services/settings.js'
 import { useTranslate } from '../../i18n/index.js'
 
-/** 输入 API Key 后先用 GET /models 校验，通过才保存 */
-export const useApiKeyForm = (onSaved?: () => void) => {
+/** 输入 API Key 后按供应商决定是否先远程校验；内置 DeepSeek 校验，其他供应商直接保存。 */
+export const useProviderKeyForm = (providerId: string, onSaved?: () => void) => {
   const t = useTranslate()
   const [value, setValue] = useState('')
   const [verifying, setVerifying] = useState(false)
@@ -35,8 +36,11 @@ export const useApiKeyForm = (onSaved?: () => void) => {
     setVerifying(true)
     setFailure(null)
     try {
-      await verifyApiKey(apiKey)
-      setApiKey(apiKey)
+      // 只有内置 DeepSeek 有稳定的免校验接口；其他供应商的 Key 是否有效留到实际请求时反馈。
+      if (providerId === BUILTIN_PROVIDER_ID) {
+        await verifyApiKey(apiKey)
+      }
+      setProviderApiKey(providerId, apiKey)
       setValue('')
       onSaved?.()
     } catch (e) {

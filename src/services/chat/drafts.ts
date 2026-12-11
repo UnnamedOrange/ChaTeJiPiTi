@@ -7,6 +7,7 @@ import {
   resolveMimeType,
   uploadAttachment,
   validateFiles,
+  type UploadProvider,
   type UploadTask,
 } from '../attachments.js'
 import type { FileAttachment } from './types.js'
@@ -45,10 +46,10 @@ const updateDraft = (sessionId: string | null, update: (draft: Draft) => Draft) 
 export const setDraftText = (sessionId: string | null, text: string) =>
   updateDraft(sessionId, (draft) => ({ ...draft, text }))
 
-const upload = (attachment: DraftAttachment, apiKey: string) => {
+const upload = (attachment: DraftAttachment, provider: UploadProvider) => {
   // 上传任务负责记录错误，输入框的附件卡片展示失败及重试入口。
   void uploadAttachment(
-    apiKey,
+    provider,
     attachment.id,
     attachment.file,
     attachment.file.name,
@@ -56,11 +57,11 @@ const upload = (attachment: DraftAttachment, apiKey: string) => {
   ).catch(() => {})
 }
 
-/** 整批校验通过后才加入草稿并开始上传。 */
+/** 整批校验通过后才加入草稿；模型支持 Files API 时同时开始上传，其余模型只保留本地原件。 */
 export const addDraftFiles = (
   sessionId: string | null,
   files: File[],
-  apiKey: string
+  provider: UploadProvider | null
 ): TranslationMessage | null => {
   if (files.length === 0) {
     return null
@@ -77,36 +78,49 @@ export const addDraftFiles = (
     })
   )
   updateDraft(sessionId, (draft) => ({ ...draft, attachments: [...draft.attachments, ...added] }))
-  added.forEach((attachment) => upload(attachment, apiKey))
+  if (provider) {
+    added.forEach((attachment) => upload(attachment, provider))
+  }
   return null
 }
 
 export const retryDraftAttachment = (
   sessionId: string | null,
   attachmentId: string,
-  apiKey: string
+  provider: UploadProvider
 ) => {
   const attachment = getDraft(sessionId).attachments.find((item) => item.id === attachmentId)
   if (attachment) {
-    upload(attachment, apiKey)
+    upload(attachment, provider)
   }
 }
 
-/** 发送按钮和实际提交共用规则：有内容，且全部附件已上传成功。 */
-export const prepareDraftMessage = (draft: Draft, tasks: Record<string, UploadTask>) => {
+/**
+ * 发送按钮和实际提交共用规则：有内容，且模型使用 Files API 时全部附件已上传成功。
+ * 其他模型只用本地原件，不等待上传任务。
+ */
+export const prepareDraftMessage = (
+  draft: Draft,
+  tasks: Record<string, UploadTask>,
+  requireUpload: boolean,
+  providerId?: string
+) => {
   const text = draft.text.trim()
   if (!text && draft.attachments.length === 0) {
     return null
   }
-  const files: (FileAttachment & { serverId: string; blob: Blob })[] = []
+  const files: (FileAttachment & { serverId: string | null; blob: Blob })[] = []
   for (const attachment of draft.attachments) {
     const task = tasks[attachment.id]
-    if (task?.status !== 'done' || !task.serverId) {
+    const done =
+      task?.status === 'done' && (!providerId || task.providerId === providerId) ? task : undefined
+    if (requireUpload && !done) {
       return null
     }
     files.push({
       id: attachment.id,
-      serverId: task.serverId,
+      serverId: done?.serverId ?? null,
+      ...(done ? { serverProviderId: done.providerId } : {}),
       name: attachment.file.name,
       size: attachment.file.size,
       isImage: attachment.isImage,

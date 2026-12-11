@@ -1,14 +1,6 @@
-import type { ChatModel, MessageUsage } from './api/types.js'
-import type { AssistantMessage, CostRates, MessageCost, Session } from './chat/types.js'
-
-/**
- * 官方人民币单价（元 / 百万 token），与 dsh-cost-meter 的 DeepSeek 默认表一致。
- * 峰时按空闲价翻倍；缓存写入没有单独费率，沿用缓存命中价。
- */
-const PRICE_TABLE: Record<ChatModel, CostRates> = {
-  'deepseek-flash': { cacheHit: 0.02, cacheMiss: 1, output: 4 },
-  'deepseek-v4-pro': { cacheHit: 0.15, cacheMiss: 4.5, output: 13.5 },
-}
+import type { MessageUsage } from './api/types.js'
+import type { ModelCost } from './providers.js'
+import type { AssistantMessage, CostRates, MessageCost, Session, ToolCost } from './chat/types.js'
 
 /** 峰时段：UTC 01:00–04:00、06:00–10:00，周末全天按空闲价。 */
 const PEAK_WINDOWS: readonly (readonly [number, number])[] = [
@@ -26,16 +18,32 @@ const isPeakTime = (at: number): boolean => {
   return PEAK_WINDOWS.some(([start, end]) => hour >= start && hour < end)
 }
 
-const ratesAt = (model: ChatModel | null, at: number): { rates: CostRates; peak: boolean } => {
-  const base = PRICE_TABLE[model ?? 'deepseek-flash']
-  if (!isPeakTime(at)) {
-    return { rates: { ...base }, peak: false }
+/** 未配置价格的模型不估算 token 费用，金额记为 0。 */
+const ZERO_COST: ModelCost = {
+  cacheHit: 0,
+  cacheMiss: 0,
+  cacheWrite: 0,
+  output: 0,
+  peak: false,
+}
+
+const ratesAt = (cost: ModelCost | null, at: number): { rates: CostRates; peak: boolean } => {
+  const price = cost ?? ZERO_COST
+  const base: CostRates = {
+    cacheHit: price.cacheHit,
+    cacheMiss: price.cacheMiss,
+    cacheWrite: price.cacheWrite,
+    output: price.output,
+  }
+  if (!price.peak || !isPeakTime(at)) {
+    return { rates: base, peak: false }
   }
   return {
     peak: true,
     rates: {
       cacheHit: base.cacheHit * 2,
       cacheMiss: base.cacheMiss * 2,
+      cacheWrite: base.cacheWrite * 2,
       output: base.output * 2,
     },
   }
@@ -61,9 +69,9 @@ const totalTokens = (usage: MessageUsage): number =>
   usage.cache_read_input_tokens +
   usage.output_tokens
 
-/** 计算一次请求的人民币费用；没有 token 用量时返回 null。 */
+/** 计算一次请求的人民币费用；模型没有价格或没有 token 用量时返回 null。 */
 export const calculateMessageCost = (
-  model: ChatModel | null,
+  cost: ModelCost | null,
   usage: MessageUsage,
   at: number,
   requestId: string,
@@ -73,10 +81,10 @@ export const calculateMessageCost = (
   if (totalTokens(tokens) === 0) {
     return null
   }
-  const { rates, peak } = ratesAt(model, at)
+  const { rates, peak } = ratesAt(cost, at)
   const amount =
     (tokens.input_tokens * rates.cacheMiss +
-      tokens.cache_creation_input_tokens * rates.cacheHit +
+      tokens.cache_creation_input_tokens * rates.cacheWrite +
       tokens.cache_read_input_tokens * rates.cacheHit +
       tokens.output_tokens * rates.output) /
     1_000_000
@@ -96,6 +104,7 @@ export const calculateMessageCost = (
 /** 请求结束后把本次费用追加到回复；同一请求 ID 只记一次。durationMs 为本次请求耗时。 */
 export const withReplyCost = (
   reply: AssistantMessage,
+  cost: ModelCost | null,
   requestId: string | undefined,
   at: number,
   durationMs?: number
@@ -103,11 +112,11 @@ export const withReplyCost = (
   if (!requestId || !reply.usage || at <= 0) {
     return reply
   }
-  if (reply.costs?.some((cost) => cost.requestId === requestId)) {
+  if (reply.costs?.some((item) => item.requestId === requestId)) {
     return reply
   }
-  const cost = calculateMessageCost(reply.model, reply.usage, at, requestId, durationMs)
-  return cost ? { ...reply, costs: [...(reply.costs ?? []), cost] } : reply
+  const messageCost = calculateMessageCost(cost, reply.usage, at, requestId, durationMs)
+  return messageCost ? { ...reply, costs: [...(reply.costs ?? []), messageCost] } : reply
 }
 
 /** 单次请求的输出吞吐量（token / 秒）；缺少耗时的旧记录返回 null。 */
@@ -128,21 +137,30 @@ export type MessageBilling = {
   /** 本轮输出吞吐量（token / 秒）；任一次请求缺少耗时时为 null，避免只按部分请求估算。 */
   throughput: number | null
   entries: MessageCost[]
+  tools: ToolCost[]
+  /** 模型 token 费用；未知模型为 0，工具费用不计入这里。 */
+  tokenAmount: number
 }
 
 /** 汇总一条回复的费用；续写产生的多次请求按时间排列。 */
 export const getMessageBilling = (message: AssistantMessage): MessageBilling => {
   const entries = [...(message.costs ?? [])].sort((a, b) => a.at - b.at)
+  const tools = [...(message.toolCosts ?? [])].sort((a, b) => a.at - b.at)
   const tokens = { input: 0, cacheRead: 0, cacheCreation: 0, output: 0 }
   let amount = 0
+  let tokenAmount = 0
   let duration = 0
   for (const cost of entries) {
     amount += cost.amount
+    tokenAmount += cost.amount
     tokens.input += cost.usage.input_tokens
     tokens.cacheRead += cost.usage.cache_read_input_tokens
     tokens.cacheCreation += cost.usage.cache_creation_input_tokens
     tokens.output += cost.usage.output_tokens
     duration += normalizeDuration(cost.durationMs) ?? 0
+  }
+  for (const cost of tools) {
+    amount += cost.amount
   }
   const timed = entries.every((cost) => normalizeDuration(cost.durationMs) !== undefined)
   return {
@@ -151,6 +169,8 @@ export const getMessageBilling = (message: AssistantMessage): MessageBilling => 
     tokens,
     throughput: entries.length > 0 && timed ? tokens.output / (duration / 1000) : null,
     entries,
+    tools,
+    tokenAmount,
   }
 }
 
@@ -162,6 +182,9 @@ export const getSessionCost = (session: Session): number => {
       continue
     }
     for (const cost of message.costs ?? []) {
+      amount += cost.amount
+    }
+    for (const cost of message.toolCosts ?? []) {
       amount += cost.amount
     }
   }

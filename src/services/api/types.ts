@@ -4,7 +4,8 @@
  * 声明 deepseek_web_search / deepseek_read_url 或设置 safety_check.level 为 high 时进入扩展模式。
  */
 
-export type ChatModel = 'deepseek-flash' | 'deepseek-v4-pro'
+/** 供应商的线上协议：Anthropic 兼容的 Messages，或 OpenAI 兼容的 Chat Completions。 */
+export type ChatProtocol = 'anthropic-messages' | 'openai-completions'
 
 // ---------- 响应：内容块 ----------
 
@@ -134,6 +135,18 @@ export type FileBlockParam = {
   source: { type: 'file'; file_id: string }
 }
 
+/** 内联图片的 MIME；Anthropic 兼容接口与 OpenAI 兼容接口都接受这四种。 */
+export type ImageMediaType = 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp'
+
+/** 内联图片块：本地原件转成 base64 直接放进请求，不经过 Files API。 */
+export type ImageBlockParam = {
+  type: 'image'
+  source: { type: 'base64'; media_type: ImageMediaType; data: string }
+}
+
+/** user 消息的内容块：支持 Files API 的模型用文件块，其余支持图片的模型用内联图片块。 */
+export type UserContentBlock = FileBlockParam | ImageBlockParam | TextBlockParam
+
 /** 接口接受的调用块；历史只回传 kind 为 read_link 的调用 */
 export type ServerToolUseBlockParam = Pick<
   ServerToolUseBlock,
@@ -157,7 +170,7 @@ export type AssistantBlockParam =
 export type MessageParam =
   /** Chat Engine 扩展角色，位于对应 user 前；需服务端支持 latest_reminder。 */
   | { role: 'latest_reminder'; content: string }
-  | { role: 'user'; content: string | (FileBlockParam | TextBlockParam)[] }
+  | { role: 'user'; content: string | UserContentBlock[] }
   | { role: 'assistant'; content: AssistantBlockParam[] }
 
 /** 开启联网搜索与边想边搜 */
@@ -172,14 +185,89 @@ export type DeepseekReadUrlTool = {
   name: 'deepseek_read_url'
 }
 
-export type CreateMessageRequest = {
-  model: ChatModel
+/** Anthropic 兼容的 Messages 请求；扩展字段只在模型声明对应能力时出现。 */
+export type AnthropicMessageRequest = {
+  model: string
+  /** 目录中没有输出上限的模型由服务端决定 */
+  max_tokens?: number
   system: string
   messages: MessageParam[]
-  thinking: { type: 'enabled' | 'disabled' }
-  tools: (DeepseekWebSearchTool | DeepseekReadUrlTool)[]
-  safety_check: { level: 'high' }
+  thinking?: { type: 'enabled'; budget_tokens?: number } | { type: 'disabled' }
+  /** DeepSeek Anthropic 格式的思考强度；low / high / max。 */
+  output_config?: { effort: string }
+  tools?: (DeepseekWebSearchTool | DeepseekReadUrlTool)[]
+  safety_check?: { level: 'high' }
   title?: { enabled: boolean }
+}
+
+export type OpenAITextPart = { type: 'text'; text: string }
+
+/** OpenAI 兼容接口的图片部分，url 为 data URL。 */
+export type OpenAIImagePart = { type: 'image_url'; image_url: { url: string } }
+
+/** OpenAI 兼容消息；只携带正文与内联图片，供应商扩展字段不进入请求。 */
+export type OpenAIToolCall = {
+  id: string
+  type: 'function'
+  function: { name: string; arguments: string }
+}
+
+export type OpenAITool = {
+  type: 'function'
+  function: {
+    name: string
+    description: string
+    parameters: {
+      type: 'object'
+      properties: Record<string, unknown>
+      required?: string[]
+      additionalProperties?: boolean
+    }
+  }
+}
+
+export type OpenAIMessageParam = {
+  role: 'system' | 'user' | 'assistant' | 'tool'
+  content: string | (OpenAITextPart | OpenAIImagePart)[] | null
+  tool_calls?: OpenAIToolCall[]
+  tool_call_id?: string
+}
+
+/** OpenAI 兼容的 Chat Completions 请求。 */
+export type OpenAIChatRequest = {
+  model: string
+  messages: OpenAIMessageParam[]
+  max_tokens?: number
+  /** 仅模型声明思考能力且用户开启时出现。 */
+  reasoning_effort?: string
+  stream_options?: { include_usage: true }
+  tools?: OpenAITool[]
+  tool_choice?: 'auto' | 'none'
+}
+
+/** OpenAI 兼容流式响应的单个 data 帧，只取消费用到的字段。 */
+export type OpenAIStreamChunk = {
+  id?: string
+  model?: string
+  choices?: {
+    delta?: {
+      content?: string | null
+      reasoning_content?: string | null
+      reasoning?: string | null
+      tool_calls?: {
+        index: number
+        id?: string | null
+        type?: string | null
+        function?: { name?: string | null; arguments?: string | null }
+      }[]
+    }
+    finish_reason?: string | null
+  }[]
+  usage?: {
+    prompt_tokens?: number
+    completion_tokens?: number
+    prompt_tokens_details?: { cached_tokens?: number }
+  } | null
 }
 
 // ---------- 响应：流式事件 ----------

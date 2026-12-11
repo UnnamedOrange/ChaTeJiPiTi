@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { fetchBalance } from './api/client.js'
-import { useSettings } from './settings.js'
+import { getDeepSeekApiKey } from './settings.js'
 
 /** 账户余额快照；金额由接口字符串转成数字，币种跟随接口。 */
 export type BalanceSnapshot = {
@@ -39,7 +39,7 @@ const toAmount = (value: string): number => {
  * 同一 Key 的并发请求合并；换 Key 后旧响应通过 generation 作废，不覆盖新账户的余额。
  */
 export const refreshBalance = (): Promise<void> => {
-  const apiKey = useSettings.getState().apiKey
+  const apiKey = getDeepSeekApiKey()
   if (!apiKey) {
     generation += 1
     pending = null

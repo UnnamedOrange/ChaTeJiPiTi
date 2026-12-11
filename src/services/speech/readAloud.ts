@@ -3,7 +3,7 @@ import type { TranslationMessage } from '../../i18n/index.js'
 import { ApiError } from '../api/client.js'
 import { classifyApiError } from '../api/errors.js'
 import { synthesize, TTS_SAMPLE_RATE } from '../api/speech.js'
-import { useSettings } from '../settings.js'
+import { getDeepSeekApiKey, useSettings } from '../settings.js'
 
 /**
  * 朗读：同一时间只读一条回复。
@@ -92,7 +92,8 @@ export const toggleReadAloud = (
   current = { controller, context }
   useReadAloud.setState({ messageId, status: 'loading' })
   // 音色在开始朗读时读取，设置中切换后下一次朗读生效
-  const { apiKey, ttsVoice } = useSettings.getState()
+  const ttsVoice = useSettings.getState().ttsVoice
+  const apiKey = getDeepSeekApiKey()
 
   void (async () => {
     let nextTime = 0

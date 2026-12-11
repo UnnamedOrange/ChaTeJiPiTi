@@ -55,7 +55,7 @@ Settings → Data → Delete all chats clears all local conversations, original 
 
 [rspack.config.ts](rspack.config.ts) uses `https://api.deepseek.com` by default. Use `createConfig({ apiOrigin, devServer })` to customize the API origin and development server proxy.
 
-Chat uses `deepseek-flash` by default through Anthropic-compatible Messages / Files APIs. Speech features use ASR / TTS endpoints. Requests include extensions for search, link reading, titles, and `latest_reminder`, so the configured service must support the corresponding capabilities. Supported attachment formats are determined by server-side validation.
+DeepSeek is the default provider. Its built-in models use the Anthropic-compatible Messages / Files APIs so the app keeps server-side search, link reading, automatic titles, `latest_reminder`, and thinking signatures; speech features use ASR / TTS endpoints. Settings → Models and providers can add Fireworks, OpenRouter, and other providers from the open-source pi-ai catalog, with models and capabilities kept current from upstream; any OpenAI Chat Completions or Anthropic Messages compatible endpoint can also be declared manually. Each model declares its own file, image, search, reasoning, and title capabilities, and the composer and requests adapt to the selected model. Supported attachment formats are determined by server-side validation.
 
 ```text
 src/

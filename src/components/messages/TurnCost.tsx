@@ -22,7 +22,7 @@ export const TurnCost = ({ message }: { message: AssistantMessage }) => {
   const locale = useSettings((state) => state.locale)
   const [open, setOpen] = useState(false)
   const billing = useMemo(() => getMessageBilling(message), [message])
-  if (billing.calls === 0) {
+  if (billing.calls === 0 && billing.tools.length === 0) {
     return null
   }
   const single = billing.entries.length === 1 ? billing.entries[0] : null
@@ -49,29 +49,53 @@ export const TurnCost = ({ message }: { message: AssistantMessage }) => {
       {open ? (
         <div className={styles.panel} role="region" aria-label={t('costDetails')}>
           <div className={styles.panelTitle}>{t('costDetails')}</div>
-          <div className={styles.section}>
-            <div className={styles.row}>
-              <span>{t('turnCostLabel')}</span>
-              <span className={styles.amount}>{formatCost(billing.amount)}</span>
-            </div>
-            {billing.throughput !== null ? (
+          {billing.calls > 0 ? (
+            <div className={styles.section}>
               <div className={styles.row}>
-                <span>{t('costThroughput')}</span>
-                <span className={styles.amount}>{formatThroughput(billing.throughput)}</span>
+                <span>{t('turnCostLabel')}</span>
+                <span className={styles.amount}>{formatCost(billing.tokenAmount)}</span>
               </div>
-            ) : null}
-            <div className={styles.hint}>
-              {t('costInput')} {formatTokens(billing.tokens.input)} · {t('costCache')}{' '}
-              {formatTokens(billing.tokens.cacheRead + billing.tokens.cacheCreation)} ·{' '}
-              {t('costOutput')} {formatTokens(billing.tokens.output)}
-            </div>
-            {single ? (
+              {billing.throughput !== null ? (
+                <div className={styles.row}>
+                  <span>{t('costThroughput')}</span>
+                  <span className={styles.amount}>{formatThroughput(billing.throughput)}</span>
+                </div>
+              ) : null}
               <div className={styles.hint}>
-                {formatCostTime(single.at, locale)}
-                {single.peak ? ` · ${t('costPeak')}` : ''}
+                {t('costInput')} {formatTokens(billing.tokens.input)} · {t('costCache')}{' '}
+                {formatTokens(billing.tokens.cacheRead + billing.tokens.cacheCreation)} ·{' '}
+                {t('costOutput')} {formatTokens(billing.tokens.output)}
               </div>
-            ) : null}
-          </div>
+              {single ? (
+                <div className={styles.hint}>
+                  {formatCostTime(single.at, locale)}
+                  {single.peak ? ` · ${t('costPeak')}` : ''}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          {billing.tools.length > 0 ? (
+            <div className={styles.section}>
+              <div className={styles.list}>
+                {billing.tools.map((cost) => (
+                  <div key={cost.requestId} className={styles.entry}>
+                    <div className={styles.entryHead}>
+                      <span className={styles.entryTitle}>
+                        {t(cost.kind === 'search' ? 'costToolSearch' : 'costToolFetch')}
+                        <span className={styles.entryTime}>
+                          {formatCostTime(cost.at, locale)}
+                        </span>
+                      </span>
+                      <span className={styles.amount}>{formatCost(cost.amount)}</span>
+                    </div>
+                    <div className={styles.hint}>
+                      {t('costToolRequests', { count: cost.quantity })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
           {billing.entries.length > 1 ? (
             <div className={styles.section}>
               <div className={styles.list}>

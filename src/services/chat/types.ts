@@ -1,7 +1,7 @@
 import type { TranslationMessage } from '../../i18n/index.js'
 import type { ApiErrorKind } from '../api/client.js'
+import type { ThinkingEffort, ModelSelection } from '../providers.js'
 import type {
-  ChatModel,
   MessageUsage,
   ServerToolBlock,
   StopDetails,
@@ -12,11 +12,14 @@ import type {
 /**
  * 消息附件。id 是本地标识（IndexedDB files 表的主键，原件按它存储，所有引用同一 id 的消息共用一份），
  * 导入的附件沿用导出产物里的文件 ID；本地没有原件的附件只展示文件名，不进入请求。
- * serverId 是 Files API 返回的 file_id，导入的数据或尚未上传成功的文件为 null，发送前补传。
+ * serverId 是 Files API 返回的 file_id，导入的数据或尚未上传成功的文件为 null；支持 Files API 的模型发送前补传，
+ * 其他模型不经过 Files API，直接读取本地原件转成 base64。
  */
 export type FileAttachment = {
   id: string
   serverId: string | null
+  /** serverId 属于哪个供应商；切换供应商后旧 ID 不复用。 */
+  serverProviderId?: string | null
   /** 当前 serverId 对应的上传图片已确认符合长边限制。旧记录缺少此字段。 */
   imageSizeChecked?: boolean
   name: string
@@ -73,10 +76,11 @@ export type ReplyBlock = ThinkingPart | TextPart | ServerToolBlock
  */
 export type ReplyStatus = 'pending' | 'streaming' | 'done' | 'stopped' | 'error'
 
-/** 费用单价，单位：元 / 百万 token。 */
+/** 单价，单位：元 / 百万 token。 */
 export type CostRates = {
   cacheHit: number
   cacheMiss: number
+  cacheWrite: number
   output: number
 }
 
@@ -103,15 +107,34 @@ export type MessageCost = {
   usage: MessageUsage
 }
 
+/**
+ * 客户端直接调用搜索或抓取 API 的费用快照，按成功请求次数计费。
+ * 与模型请求费用一起随会话保存在本机，不进入历史导出。
+ */
+export type ToolCost = {
+  requestId: string
+  at: number
+  /** search：网页搜索；fetch：网页抓取。 */
+  kind: 'search' | 'fetch'
+  amount: number
+  currency: 'CNY'
+  quantity: number
+  unit: 'request'
+}
+
 export type AssistantMessage = MessageBranch & {
   id: string
   role: 'assistant'
   createdAt: number
-  /** 未记录模型时为 null，续写使用当前默认模型。 */
-  model: ChatModel | null
+  /** 未记录模型时为 null，续写使用当前选择。 */
+  model: string | null
+  /** 请求使用的供应商；旧记录缺省时按当前选择处理。 */
+  providerId?: string | null
   /** 请求时是否开启深度思考 */
   thinking?: boolean
-  /** 请求时是否声明 deepseek_web_search；关闭时仍声明 deepseek_read_url */
+  /** 请求时选择的思考强度；旧记录缺省时按 thinking 推断。 */
+  thinkingEffort?: ThinkingEffort
+  /** 请求时是否声明联网搜索；关闭时仍声明阅读链接（若模型支持） */
   search?: boolean
   /** 本轮请求的系统信息快照；各回答版本独立保存，续写沿用。历史消息中缺省的快照保持为空。 */
   latestReminder?: string
@@ -126,6 +149,9 @@ export type AssistantMessage = MessageBranch & {
   usage?: MessageUsage
   /** 每次请求的费用快照；随会话保存在本机，不进入历史导出。续写时追加，旧记录可能没有。 */
   costs?: MessageCost[]
+  /** 客户端搜索、抓取请求的费用快照；旧记录可能没有。 */
+  toolCosts?: ToolCost[]
+
   error?: {
     /** upload：发送前补传附件失败，请求没有发出 */
     kind: ApiErrorKind | 'upload'
@@ -139,6 +165,16 @@ export type AssistantMessage = MessageBranch & {
 
 export type Message = UserMessage | AssistantMessage
 
+/** 会话上次选择的模型与开关；切换会话时恢复。 */
+export type SessionSettings = {
+  thinking: boolean
+  /** 会话当前思考强度；旧记录缺省时按 thinking 推断。 */
+  thinkingEffort?: ThinkingEffort
+  search: boolean
+  /** 旧版本随会话保存的模型；现在只作为迁移兜底，实际记录在本机 sessionModels。 */
+  selection?: ModelSelection
+}
+
 export type Session = {
   id: string
   title: string
@@ -148,6 +184,8 @@ export type Session = {
   messages: Message[]
   /** undefined 表示线性消息列表；null 表示空会话。 */
   rootMessageId?: string | null
+  /** 本会话上次选择的模型与开关；旧会话没有记录时按最后一条回答推断。 */
+  settings?: SessionSettings
 }
 
 /** 会话列表元数据；消息只在打开会话时加载。 */
