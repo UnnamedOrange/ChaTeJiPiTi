@@ -107,7 +107,9 @@ export const applyEvent = (
     reply.status === 'streaming' ? reply : { ...reply, status: 'streaming' }
   switch (event.type) {
     case 'message_start':
-      return { ...next, usage: event.message.usage ?? next.usage }
+      // 新请求开始时重置用量；OpenAI 协议的首个事件不带用量，保留旧值会让本次请求
+      // 在未返回 usage 时被按上一次请求的用量重复计费。
+      return { ...next, usage: event.message.usage }
     case 'content_block_start': {
       blockIndexes.delete(event.index)
       const block = toReplyBlock(event.content_block, now)
