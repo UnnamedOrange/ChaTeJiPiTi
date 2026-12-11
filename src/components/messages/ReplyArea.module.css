@@ -3,10 +3,14 @@
 }
 
 .title {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
   height: 34px;
   margin-bottom: 2px;
+  background-color: var(--dsw-alias-bg-base);
   color: var(--dsw-alias-label-secondary);
   cursor: pointer;
   user-select: none;

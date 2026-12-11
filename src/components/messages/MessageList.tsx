@@ -68,14 +68,22 @@ export const MessageList = ({
     }
   }, [])
 
-  // 内容、键盘和输入框高度变化时，继续遵循当前跟随状态。
+  // 内容、键盘和输入框高度变化时，继续遵循当前跟随状态；内容变矮（如折叠思考）不跟随。
   useLayoutEffect(() => {
     const content = contentRef.current
     const scroll = scrollRef.current
     if (!content || !scroll) {
       return
     }
-    const observer = new ResizeObserver(scrollToBottom)
+    let lastHeight = content.scrollHeight
+    const observer = new ResizeObserver((entries) => {
+      const nextHeight = content.scrollHeight
+      const grew = nextHeight > lastHeight
+      lastHeight = nextHeight
+      if (grew || entries.some((entry) => entry.target === scroll)) {
+        scrollToBottom()
+      }
+    })
     observer.observe(content)
     observer.observe(scroll)
     return () => observer.disconnect()

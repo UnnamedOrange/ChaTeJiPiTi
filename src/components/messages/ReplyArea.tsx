@@ -1,6 +1,6 @@
 import { useTranslate } from '../../i18n/index.js'
 import clsx from 'clsx'
-import { memo, useEffect, useState, type ReactNode } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
   IconBrowseOutline16,
   IconBrowseWarningOutline16,
@@ -35,6 +35,19 @@ import { toggleSearchPanel, useSearchPanel } from '../search/searchPanelState.js
 import styles from './ReplyArea.module.css'
 import './thinking.markdown.css'
 
+/** 找到实际滚动的祖先，桌面端是消息容器，移动端是内部滚动层。 */
+const scrollParent = (node: HTMLElement | null): HTMLElement | null => {
+  let parent = node?.parentElement ?? null
+  while (parent) {
+    const overflow = getComputedStyle(parent).overflowY
+    if (overflow === 'auto' || overflow === 'scroll') {
+      return parent
+    }
+    parent = parent.parentElement
+  }
+  return null
+}
+
 /** 进行中时每秒刷新，用于思考用时与搜索词轮播 */
 const useTicker = (active: boolean, interval: number) => {
   const [tick, setTick] = useState(0)
@@ -66,6 +79,8 @@ export const ReplyArea = memo(function ReplyArea({
 }) {
   useTranslate()
   const [open, setOpen] = useState(true)
+  const titleRef = useRef<HTMLDivElement | null>(null)
+  const collapseAnchor = useRef<{ top: number; scroller: HTMLElement | null } | null>(null)
   const titleActive = streaming && !hasResponse
   useTicker(titleActive, 1000)
   if (view.steps.length === 0 && !(message.thinking && streaming)) {
@@ -75,10 +90,38 @@ export const ReplyArea = memo(function ReplyArea({
   const thinking = message.thinking ?? view.steps.some((step) => step.type === 'thinking')
   const title = thinking ? getAreaTitle(view, streaming, Date.now(), hasResponse) : null
   const stopped = !streaming && !hasResponse
+
+  const toggle = () => {
+    if (open && titleRef.current) {
+      collapseAnchor.current = {
+        top: titleRef.current.getBoundingClientRect().top,
+        scroller: scrollParent(titleRef.current),
+      }
+    }
+    setOpen((value) => !value)
+  }
+
+  useLayoutEffect(() => {
+    const anchor = collapseAnchor.current
+    if (!anchor || open || !titleRef.current) {
+      return
+    }
+    // 收起后内容高度骤减，浏览器会把标题向上带；scrollTop 增大内容上移，按新位置差补偿。
+    const delta = titleRef.current.getBoundingClientRect().top - anchor.top
+    if (delta !== 0) {
+      if (anchor.scroller) {
+        anchor.scroller.scrollTop += delta
+      } else {
+        window.scrollBy(0, delta)
+      }
+    }
+    collapseAnchor.current = null
+  }, [open])
+
   return (
     <div className={styles.area}>
       {title ? (
-        <div className={styles.title} onClick={() => setOpen((value) => !value)}>
+        <div ref={titleRef} className={styles.title} onClick={toggle}>
           <span className={clsx(styles.titleIcon, stopped && styles.stoppedIcon)}>
             <IconThinkOutline16 />
           </span>
