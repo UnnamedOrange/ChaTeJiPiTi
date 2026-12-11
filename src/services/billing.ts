@@ -170,7 +170,8 @@ export const withReplyCost = (
   requestId: string | undefined,
   at: number,
   durationMs?: number,
-  generationMs?: number
+  generationMs?: number,
+  title?: boolean
 ): AssistantMessage => {
   if (!requestId || !reply.usage || at <= 0) {
     return reply
@@ -179,11 +180,19 @@ export const withReplyCost = (
     return reply
   }
   const messageCost = calculateMessageCost(cost, reply.usage, at, requestId, durationMs, generationMs)
-  return messageCost ? { ...reply, costs: [...(reply.costs ?? []), messageCost] } : reply
+  return messageCost
+    ? {
+        ...reply,
+        costs: [...(reply.costs ?? []), title ? { ...messageCost, title: true } : messageCost],
+      }
+    : reply
 }
 
 /** 单次请求的输出吞吐量（token / 秒）；缺少耗时的旧记录返回 null。 */
 export const getCostThroughput = (cost: MessageCost): number | null => {
+  if (cost.title === true) {
+    return null
+  }
   // 读取缓存优先使用首 token 后的解码时长；旧记录没有该字段时回退到总时长。
   const duration = normalizeDuration(cost.generationMs) ?? normalizeDuration(cost.durationMs)
   return duration === undefined ? null : cost.usage.output_tokens / (duration / 1000)
@@ -215,7 +224,6 @@ export const getMessageBilling = (message: AssistantMessage): MessageBilling => 
   const tokens = { input: 0, cacheRead: 0, cacheCreation: 0, output: 0 }
   let amount = 0
   let tokenAmount = 0
-  let duration = 0
   for (const cost of entries) {
     amount += cost.amount
     tokenAmount += cost.amount
@@ -223,7 +231,6 @@ export const getMessageBilling = (message: AssistantMessage): MessageBilling => 
     tokens.cacheRead += cost.usage.cache_read_input_tokens
     tokens.cacheCreation += cost.usage.cache_creation_input_tokens
     tokens.output += cost.usage.output_tokens
-    duration += normalizeDuration(cost.generationMs) ?? normalizeDuration(cost.durationMs) ?? 0
   }
   for (const cost of tools) {
     amount += cost.amount
@@ -231,7 +238,15 @@ export const getMessageBilling = (message: AssistantMessage): MessageBilling => 
   for (const cost of speech) {
     amount += cost.amount
   }
-  const timed = entries.every(
+  // 自动标题请求只为标题服务，速度快且不属于回答本身，不参与回答的吞吐量。
+  const measured = entries.filter((cost) => cost.title !== true)
+  const measuredOutput = measured.reduce((sum, cost) => sum + cost.usage.output_tokens, 0)
+  const duration = measured.reduce(
+    (sum, cost) =>
+      sum + (normalizeDuration(cost.generationMs) ?? normalizeDuration(cost.durationMs) ?? 0),
+    0
+  )
+  const timed = measured.every(
     (cost) =>
       normalizeDuration(cost.generationMs) !== undefined ||
       normalizeDuration(cost.durationMs) !== undefined
@@ -240,7 +255,7 @@ export const getMessageBilling = (message: AssistantMessage): MessageBilling => 
     amount,
     calls: entries.length,
     tokens,
-    throughput: entries.length > 0 && timed ? tokens.output / (duration / 1000) : null,
+    throughput: measured.length > 0 && timed ? measuredOutput / (duration / 1000) : null,
     entries,
     tools,
     speech,

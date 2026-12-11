@@ -211,12 +211,15 @@ const generateSessionTitle = async (
       if (currentReply && currentReply.role === 'assistant') {
         updateReply(
           sessionId,
+          // 标题请求只计费，不参与回答的吞吐量。
           withReplyCost(
             currentReply,
             model.cost ?? null,
             result.id,
             startedAt,
-            Date.now() - startedAt
+            Date.now() - startedAt,
+            undefined,
+            true
           )
         )
       }
