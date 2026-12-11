@@ -173,6 +173,8 @@ export type SessionSettings = {
   search: boolean
   /** 旧版本随会话保存的模型；现在只作为迁移兜底，实际记录在本机 sessionModels。 */
   selection?: ModelSelection
+  /** 新对话创建时的系统提示词快照；没有快照时使用默认提示词。 */
+  systemPrompt?: string
 }
 
 export type Session = {

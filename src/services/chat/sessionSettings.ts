@@ -31,6 +31,7 @@ export const getSessionSettings = (session: Session): SessionSettings | undefine
       thinkingEffort,
       search: stored.search === true,
       selection: stored.selection,
+      ...(stored.systemPrompt === undefined ? {} : { systemPrompt: stored.systemPrompt }),
     }
   }
   let reply: AssistantMessage | undefined
@@ -57,5 +58,6 @@ export const getSessionSettings = (session: Session): SessionSettings | undefine
     thinkingEffort,
     search: stored?.search ?? reply?.search ?? false,
     selection,
+    ...(stored?.systemPrompt === undefined ? {} : { systemPrompt: stored.systemPrompt }),
   }
 }

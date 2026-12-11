@@ -20,6 +20,13 @@ import {
 import { useChatStore } from '../../services/chat/store.js'
 import { regionCodes, getRegionName, provinces } from '../../services/location.js'
 import {
+  createSystemPromptsBackup,
+  parseSystemPromptsBackup,
+  replaceSystemPrompts,
+  useSystemPrompts,
+  type SystemPromptsBackup,
+} from '../../services/systemPrompts.js'
+import {
   isChineseBrowser,
   setLocale,
   setLocation,
@@ -111,6 +118,8 @@ const SettingsContent = ({
             <>
               <ImportHistory historyImport={historyImport} disabled={historyBusy} />
               <ExportHistory disabled={historyBusy} />
+              <ImportSystemPrompts disabled={historyBusy} />
+              <ExportSystemPrompts disabled={historyBusy} />
               <SettingCell
                 label={t('deleteAllSessions')}
                 status={null}
@@ -409,6 +418,16 @@ const errorStatus = (key: TranslationKey, error: unknown): Status => ({
   error: true,
 })
 
+/** 创建临时链接下载 Blob，并在浏览器读取后释放对象 URL。 */
+const downloadBlob = (name: string, blob: Blob) => {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}
+
 const SettingCell = ({
   label,
   description,
@@ -573,12 +592,7 @@ const ExportHistory = ({ disabled }: { disabled: boolean }) => {
     setStatus(null)
     try {
       const { name, blob } = await exportHistory()
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = name
-      link.click()
-      setTimeout(() => URL.revokeObjectURL(url), 10_000)
+      downloadBlob(name, blob)
     } catch (error) {
       setStatus(errorStatus('historyExportFailed', error))
     } finally {
@@ -598,6 +612,143 @@ const ExportHistory = ({ disabled }: { disabled: boolean }) => {
           className={styles.cellButton}
           disabled={disabled || busy || empty}
           onClick={() => void onExport()}
+        >
+          <IconDownloadOutline16 />
+          {t('exportAllDownload')}
+        </Button>
+      }
+    />
+  )
+}
+
+/** 导入系统提示词：先解析 JSON，确认后覆盖全部自定义模板。 */
+const ImportSystemPrompts = ({ disabled }: { disabled: boolean }) => {
+  const t = useTranslate()
+  const inputRef = useRef<HTMLInputElement>(null)
+  const [backup, setBackup] = useState<SystemPromptsBackup | null>(null)
+  const [status, setStatus] = useState<Status>(null)
+
+  const selectFile = async (file: File) => {
+    try {
+      const data = parseSystemPromptsBackup(await file.text())
+      setBackup(data)
+      setStatus(null)
+    } catch {
+      setStatus({ key: 'systemPromptImportInvalid', error: true })
+    }
+  }
+
+  const confirmImport = () => {
+    if (!backup) {
+      return
+    }
+    const count = backup.prompts.length
+    replaceSystemPrompts(backup)
+    setBackup(null)
+    setStatus(
+      count === 0
+        ? { key: 'systemPromptImportCleared' }
+        : count === 1
+          ? { key: 'systemPromptImportedOne' }
+          : { key: 'systemPromptImported', params: { count } }
+    )
+  }
+
+  return (
+    <>
+      <SettingCell
+        label={t('systemPromptImport')}
+        description={t('systemPromptImportDescription')}
+        status={status}
+        action={
+          <>
+            <Button
+              variant="outlined"
+              size="m"
+              className={styles.cellButton}
+              disabled={disabled}
+              onClick={() => inputRef.current?.click()}
+            >
+              <IconUploadOutline14 />
+              {t('upload')}
+            </Button>
+            <input
+              ref={inputRef}
+              type="file"
+              accept=".json,application/json"
+              hidden
+              onChange={(event) => {
+                const file = event.target.files?.[0]
+                event.target.value = ''
+                if (file) {
+                  void selectFile(file)
+                }
+              }}
+            />
+          </>
+        }
+      />
+      {backup ? (
+        <Modal
+          title={t('systemPromptImportConfirmTitle')}
+          className={styles.importConfirm}
+          onClose={() => setBackup(null)}
+          footer={
+            <>
+              <Button variant="outlined" size="m" autoFocus onClick={() => setBackup(null)}>
+                {t('cancel')}
+              </Button>
+              <Button variant="dangerOutlined" size="m" onClick={confirmImport}>
+                {t('systemPromptImportConfirm')}
+              </Button>
+            </>
+          }
+        >
+          <div className={styles.importConfirmText}>
+            {t(
+              backup.prompts.length === 0
+                ? 'systemPromptImportConfirmEmpty'
+                : 'systemPromptImportConfirmDescription',
+              { count: backup.prompts.length }
+            )}
+          </div>
+        </Modal>
+      ) : null}
+    </>
+  )
+}
+
+/** 将全部自定义系统提示词导出为 JSON 文件并下载 */
+const ExportSystemPrompts = ({ disabled }: { disabled: boolean }) => {
+  const t = useTranslate()
+  const empty = useSystemPrompts((state) => state.prompts.length === 0)
+  const [status, setStatus] = useState<Status>(null)
+
+  const onExport = () => {
+    setStatus(null)
+    try {
+      const backup = createSystemPromptsBackup()
+      if (!backup) {
+        return
+      }
+      downloadBlob(backup.name, backup.blob)
+    } catch (error) {
+      setStatus(errorStatus('systemPromptExportFailed', error))
+    }
+  }
+
+  return (
+    <SettingCell
+      label={t('systemPromptExport')}
+      description={t('systemPromptExportDescription')}
+      status={status}
+      action={
+        <Button
+          variant="outlined"
+          size="m"
+          className={styles.cellButton}
+          disabled={disabled || empty}
+          onClick={onExport}
         >
           <IconDownloadOutline16 />
           {t('exportAllDownload')}

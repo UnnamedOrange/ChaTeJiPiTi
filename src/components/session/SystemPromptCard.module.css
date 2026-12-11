@@ -1,0 +1,422 @@
+.card {
+  --card-radius: 16px;
+  box-sizing: border-box;
+  flex-shrink: 0;
+  width: 100%;
+  margin-bottom: 12px;
+  border: 1px solid var(--dsw-alias-border-l2-darkmode-thin);
+  border-radius: var(--card-radius);
+  background-color: var(--dsw-specific-input-major);
+  color: var(--dsw-alias-label-primary);
+  box-shadow:
+    0 4px 10px rgba(0, 0, 0, 0.02),
+    0 2px 4px rgba(0, 0, 0, 0.04);
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 20px;
+
+  [data-ds-dark-theme] & {
+    box-shadow: none;
+  }
+}
+
+.summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 10px 14px;
+  border: none;
+  border-radius: calc(var(--card-radius) - 1px);
+  background-color: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+
+  &:hover {
+    background-color: var(--dsw-alias-interactive-bg-hover);
+  }
+
+  &:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--dsw-alias-button-primary-fill);
+  }
+}
+
+.summaryIcon {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background-color: var(--dsw-alias-button-ghost-active-fill);
+  color: var(--dsw-alias-brand-text);
+}
+
+.summaryTitle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+}
+
+.currentName {
+  flex-shrink: 1;
+  max-width: 180px;
+  padding: 0 7px;
+  border-radius: 9px;
+  background-color: var(--dsw-specific-selector);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chevron {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  color: var(--dsw-alias-label-tertiary);
+  transition: transform var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+
+.expanded .chevron {
+  transform: rotate(180deg);
+}
+
+.expanded .summary {
+  border-radius: calc(var(--card-radius) - 1px) calc(var(--card-radius) - 1px) 0 0;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-sizing: border-box;
+  max-height: 340px;
+  padding: 12px 14px 14px;
+  border-top: 1px solid var(--dsw-alias-border-l2-darkmode-thin);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  padding: 1px;
+}
+
+.chip {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  max-width: 100%;
+  height: 30px;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 15px;
+  background-color: transparent;
+  color: var(--dsw-alias-label-primary);
+}
+
+.chipActive {
+  border-color: var(--dsw-alias-button-ghost-active-border);
+  background-color: var(--dsw-alias-button-ghost-active-fill);
+}
+
+.chipDefault {
+  padding: 0 10px;
+}
+
+.chipActive .chipButton {
+  color: var(--dsw-alias-brand-text);
+}
+
+.chipButton {
+  min-width: 0;
+  max-width: 150px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  cursor: pointer;
+  outline: none;
+
+  &:focus-visible {
+    border-radius: 6px;
+    box-shadow: 0 0 0 2px var(--dsw-alias-button-primary-fill);
+  }
+}
+
+.chipDelete {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-left: 2px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background-color: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+  outline: none;
+
+  &:hover {
+    background-color: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-state-error-primary);
+  }
+
+  &:focus-visible {
+    box-shadow: 0 0 0 2px var(--dsw-alias-button-primary-fill);
+  }
+
+  svg {
+    width: 12px;
+    height: 12px;
+  }
+}
+
+.chipAdd {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px dashed var(--dsw-alias-border-l3);
+  border-radius: 15px;
+  background-color: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+  outline: none;
+
+  span {
+    font-size: 16px;
+    line-height: 1;
+  }
+
+  &:hover {
+    background-color: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+
+  &:focus-visible {
+    box-shadow: 0 0 0 2px var(--dsw-alias-button-primary-fill);
+  }
+}
+
+.chipDraft {
+  padding: 0 10px;
+  border-style: dashed;
+}
+
+.chipDraftName {
+  max-width: 150px;
+  overflow: hidden;
+  color: var(--dsw-alias-brand-text);
+  font-size: 13px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.fieldLabel {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+  user-select: none;
+}
+
+.input,
+.textarea {
+  box-sizing: border-box;
+  width: 100%;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 12px;
+  background-color: var(--dsw-specific-login-input);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  caret-color: var(--dsw-alias-brand-text);
+  outline: none;
+  transition: border-color var(--ds-transition-duration) var(--ds-ease-in-out);
+
+  &::placeholder {
+    color: var(--dsw-alias-label-caption);
+  }
+
+  &:hover {
+    border-color: var(--dsw-alias-border-l3);
+  }
+
+  &:focus {
+    border-color: var(--dsw-alias-brand-primary);
+  }
+}
+
+.input {
+  height: 36px;
+  padding: 0 12px;
+}
+
+.textarea {
+  min-height: 96px;
+  max-height: 180px;
+  padding: 8px 12px;
+  resize: vertical;
+}
+
+.inactive {
+  color: var(--dsw-alias-label-tertiary);
+  resize: none;
+  cursor: default;
+}
+
+.fieldError {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.spacer {
+  flex: 1;
+  min-width: 0;
+}
+
+.unsaved {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+
+  &::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background-color: var(--dsw-static-amber-500);
+  }
+}
+
+.modalActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  width: 100%;
+}
+
+@media not all and (min-width: 768px) {
+  .card {
+    --card-radius: 14px;
+    margin-bottom: 10px;
+  }
+
+  .summary {
+    padding: 9px 12px;
+  }
+
+  .summaryIcon {
+    width: 26px;
+    height: 26px;
+  }
+
+  .currentName {
+    max-width: 120px;
+  }
+
+  .panel {
+    max-height: none;
+    padding: 10px 12px 12px;
+    overflow: visible;
+  }
+
+  .chip,
+  .chipAdd {
+    height: 32px;
+    border-radius: 16px;
+  }
+
+  .chipButton,
+  .chipDraftName {
+    max-width: 110px;
+  }
+
+  .chipDelete {
+    width: 26px;
+    height: 26px;
+  }
+
+  .input {
+    height: 40px;
+    font-size: 16px;
+  }
+
+  .textarea {
+    font-size: 16px;
+    line-height: 24px;
+  }
+
+  .actions > button {
+    min-height: 36px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chevron,
+  .input,
+  .textarea {
+    transition: none;
+  }
+}

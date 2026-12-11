@@ -47,6 +47,7 @@ import {
   useSettings,
 } from '../settings.js'
 import { refreshUsage, removeSessionUsage, updateSessionUsage } from '../usage.js'
+import { DEFAULT_SYSTEM_PROMPT, getSelectedSystemPromptContent } from '../systemPrompts.js'
 import { appendBranch, getVisibleMessages, normalizeSession, selectVersion } from './branches.js'
 import { withSearchCitations } from './citations.js'
 import * as db from './db.js'
@@ -86,9 +87,6 @@ import {
 const DEFAULT_MAX_TOKENS = 8192
 /** 思考预算必须小于输出上限。 */
 const THINKING_BUDGET = 2048
-/** 所有生成请求统一携带的助手身份说明 */
-const SYSTEM_PROMPT =
-  '该助手为DeepSeek，由深度求索公司创造，运行在名为“喳忑激譬醍”（英文“ChaTeJiPiTi”）的前端网页中。'
 /** 保留最近打开的详情；当前会话、生成中及尚未成功保存的会话不淘汰。 */
 const SESSION_CACHE_LIMIT = 5
 /** 安全审核固定开启，支持该能力的模型都走扩展模式 */
@@ -918,6 +916,7 @@ export const sendMessage = (targetSessionId: string | null) => {
         thinking: effort !== 'off',
         thinkingEffort: effort,
         search,
+        systemPrompt: getSelectedSystemPromptContent(),
       },
     }
     sessionId = session.id
@@ -1454,6 +1453,8 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
   const usesServerTools = anthropic && (capabilities.search || capabilities.readLinks)
   // 支持标题扩展的模型沿用智能标题；其他模型留下的时间标题也允许被替换。
   const titleSession = getSession(sessionId)
+  /** 会话建立时固定的系统提示词；没有快照的会话使用默认提示词。 */
+  const systemPrompt = titleSession?.settings?.systemPrompt ?? DEFAULT_SYSTEM_PROMPT
   const timestampTitle = titleSession ? formatSessionTitle(titleSession.createdAt) : null
   const needsTitle =
     anthropic &&
@@ -1554,6 +1555,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
             } else {
               frame ||= requestAnimationFrame(flush)
             }
+
 
           }
         }
