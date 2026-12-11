@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="teaser.svg" width="95%" alt="chat-demo" />
+</p>
+
 # chat-demo
 
 English | [简体中文](README.zh-CN.md)
