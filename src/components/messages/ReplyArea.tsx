@@ -83,23 +83,6 @@ export const ReplyArea = memo(function ReplyArea({
   const collapseAnchor = useRef<{ top: number; scroller: HTMLElement | null } | null>(null)
   const titleActive = streaming && !hasResponse
   useTicker(titleActive, 1000)
-  if (view.steps.length === 0 && !(message.thinking && streaming)) {
-    return null
-  }
-  // 未记录请求开关时，按是否有思考内容显示标题。
-  const thinking = message.thinking ?? view.steps.some((step) => step.type === 'thinking')
-  const title = thinking ? getAreaTitle(view, streaming, Date.now(), hasResponse) : null
-  const stopped = !streaming && !hasResponse
-
-  const toggle = () => {
-    if (open && titleRef.current) {
-      collapseAnchor.current = {
-        top: titleRef.current.getBoundingClientRect().top,
-        scroller: scrollParent(titleRef.current),
-      }
-    }
-    setOpen((value) => !value)
-  }
 
   useLayoutEffect(() => {
     const anchor = collapseAnchor.current
@@ -117,6 +100,25 @@ export const ReplyArea = memo(function ReplyArea({
     }
     collapseAnchor.current = null
   }, [open])
+
+  // 没有思考与工具步骤时整块不渲染；提前返回必须排在所有 Hook 之后，否则步骤从无到有会改变 Hook 数量。
+  if (view.steps.length === 0 && !(message.thinking && streaming)) {
+    return null
+  }
+  // 未记录请求开关时，按是否有思考内容显示标题。
+  const thinking = message.thinking ?? view.steps.some((step) => step.type === 'thinking')
+  const title = thinking ? getAreaTitle(view, streaming, Date.now(), hasResponse) : null
+  const stopped = !streaming && !hasResponse
+
+  const toggle = () => {
+    if (open && titleRef.current) {
+      collapseAnchor.current = {
+        top: titleRef.current.getBoundingClientRect().top,
+        scroller: scrollParent(titleRef.current),
+      }
+    }
+    setOpen((value) => !value)
+  }
 
   return (
     <div className={styles.area}>
