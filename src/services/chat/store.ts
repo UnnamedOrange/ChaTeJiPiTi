@@ -182,6 +182,8 @@ const generateSessionTitle = async (
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), 30_000)
   const startedAt = Date.now()
+  // 标题只需要一句话，显式关闭思考，避免推理 token 计入输出并挤占标题额度。
+  const titleReasoningEffort = thinkingEffortValue(model, 'off')
   try {
     const result = await completeOpenAIMessage(
       model.baseUrl ?? provider.baseUrl,
@@ -196,6 +198,9 @@ const generateSessionTitle = async (
           },
         ],
         max_tokens: TITLE_MAX_TOKENS,
+        ...(titleReasoningEffort === undefined
+          ? {}
+          : { reasoning_effort: titleReasoningEffort }),
       },
       controller.signal
     )
