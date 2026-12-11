@@ -171,15 +171,15 @@ export const withReplyCost = (
   at: number,
   durationMs?: number,
   generationMs?: number,
-  title?: boolean
+  { usage = reply.usage, title = false }: { usage?: MessageUsage; title?: boolean } = {}
 ): AssistantMessage => {
-  if (!requestId || !reply.usage || at <= 0) {
+  if (!requestId || !usage || at <= 0) {
     return reply
   }
   if (reply.costs?.some((item) => item.requestId === requestId)) {
     return reply
   }
-  const messageCost = calculateMessageCost(cost, reply.usage, at, requestId, durationMs, generationMs)
+  const messageCost = calculateMessageCost(cost, usage, at, requestId, durationMs, generationMs)
   return messageCost
     ? {
         ...reply,
