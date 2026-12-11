@@ -1506,6 +1506,8 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
   /** 当前请求的 message ID 与发出时间；费用按这两项去重和计价。 */
   let requestId: string | undefined
   let requestAt = 0
+  /** 本轮请求首个内容块到达时间；吞吐量只计算首 token 之后的解码阶段。 */
+  let firstTokenAt = 0
   const flush = () => {
     cancelAnimationFrame(frame)
     frame = 0
@@ -1569,6 +1571,9 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
               requestId = event.message.id
             }
             receivedContent ||= event.type === 'content_block_start'
+            if (firstTokenAt === 0 && event.type === 'content_block_start') {
+              firstTokenAt = Date.now()
+            }
             if (
               event.type === 'message_delta' &&
               (event.delta.stop_reason === 'end_turn' || event.delta.stop_reason === 'max_tokens') &&
@@ -1599,6 +1604,9 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
 
 
         if (model.protocol === 'anthropic-messages') {
+          requestAt = Date.now()
+          requestId = undefined
+          firstTokenAt = 0
           await consume(
             streamAnthropicMessage(
               model.baseUrl ?? provider.baseUrl,
@@ -1644,6 +1652,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           let toolCalls: OpenAIToolCall[] = []
           requestAt = Date.now()
           requestId = undefined
+          firstTokenAt = 0
           await consume(
             streamOpenAIMessage(
               model.baseUrl ?? provider.baseUrl,
@@ -1707,15 +1716,18 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
             searchRound += 1
           }
           toolRound += 1
+          const endedAt = Date.now()
           reply = withReplyCost(
             reply,
             model.cost ?? null,
             requestId,
             requestAt,
-            requestAt > 0 ? Date.now() - requestAt : undefined
+            requestAt > 0 ? endedAt - requestAt : undefined,
+            firstTokenAt > 0 ? endedAt - firstTokenAt : undefined
           )
           requestId = undefined
           requestAt = 0
+          firstTokenAt = 0
           const executed = await executeToolCalls(
             toolCalls,
             toolExecutors,
@@ -1765,15 +1777,18 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           reuploadInvalidatedFiles(sessionId, request, error)
         ) {
           // 失败请求可能已经产生用量，先记账再重发；下一请求用自己的 ID 单独记录。
+          const failedAt = Date.now()
           reply = withReplyCost(
             reply,
             model.cost ?? null,
             requestId,
             requestAt,
-            requestAt > 0 ? Date.now() - requestAt : undefined
+            requestAt > 0 ? failedAt - requestAt : undefined,
+            firstTokenAt > 0 ? failedAt - firstTokenAt : undefined
           )
           requestId = undefined
           requestAt = 0
+          firstTokenAt = 0
           await waitForRetry(attempt, controller.signal)
           if (controller.signal.aborted) {
             reply = settleReply(reply, 'stopped', Date.now())
@@ -1807,13 +1822,15 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
     if (!anthropic) {
       reply = withSearchCitations(reply)
     }
-    // 结束时一并记录本次请求耗时，随费用快照落盘，用于展示吞吐量。
+    // 结束时记录总耗时与首 token 后的解码耗时；吞吐量使用后者。
+    const finishedAt = Date.now()
     reply = withReplyCost(
       reply,
       model.cost ?? null,
       requestId,
       requestAt,
-      requestAt > 0 ? Date.now() - requestAt : undefined
+      requestAt > 0 ? finishedAt - requestAt : undefined,
+      firstTokenAt > 0 ? finishedAt - firstTokenAt : undefined
     )
     updateReply(sessionId, reply)
     set((state) => ({

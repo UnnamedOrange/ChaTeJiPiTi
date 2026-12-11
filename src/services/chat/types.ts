@@ -93,8 +93,10 @@ export type MessageCost = {
   requestId: string
   /** 请求发出时间，用于展示与峰谷价判定。 */
   at: number
-  /** 本次请求从发出到流结束的时长，毫秒；用于计算吞吐量，旧记录缺省。 */
+  /** 本次请求从发出到流结束的总时长，毫秒；包含首 token 等待，旧记录缺省。 */
   durationMs?: number
+  /** 首 token 之后到流结束的解码时长，毫秒；吞吐量优先使用它，旧记录缺省。 */
+  generationMs?: number
   /** 人民币金额。 */
   amount: number
   /** 当前只按人民币计价。 */

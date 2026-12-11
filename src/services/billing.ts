@@ -82,7 +82,8 @@ export const calculateMessageCost = (
   usage: MessageUsage,
   at: number,
   requestId: string,
-  durationMs?: number
+  durationMs?: number,
+  generationMs?: number
 ): MessageCost | null => {
   const tokens = normalizeUsage(usage)
   if (totalTokens(tokens) === 0) {
@@ -96,10 +97,12 @@ export const calculateMessageCost = (
       tokens.output_tokens * rates.output) /
     1_000_000
   const duration = normalizeDuration(durationMs)
+  const generation = normalizeDuration(generationMs)
   return {
     requestId,
     at,
     ...(duration === undefined ? {} : { durationMs: duration }),
+    ...(generation === undefined ? {} : { generationMs: generation }),
     amount,
     currency: 'CNY',
     peak,
@@ -166,7 +169,8 @@ export const withReplyCost = (
   cost: ModelCost | null,
   requestId: string | undefined,
   at: number,
-  durationMs?: number
+  durationMs?: number,
+  generationMs?: number
 ): AssistantMessage => {
   if (!requestId || !reply.usage || at <= 0) {
     return reply
@@ -174,13 +178,14 @@ export const withReplyCost = (
   if (reply.costs?.some((item) => item.requestId === requestId)) {
     return reply
   }
-  const messageCost = calculateMessageCost(cost, reply.usage, at, requestId, durationMs)
+  const messageCost = calculateMessageCost(cost, reply.usage, at, requestId, durationMs, generationMs)
   return messageCost ? { ...reply, costs: [...(reply.costs ?? []), messageCost] } : reply
 }
 
 /** 单次请求的输出吞吐量（token / 秒）；缺少耗时的旧记录返回 null。 */
 export const getCostThroughput = (cost: MessageCost): number | null => {
-  const duration = normalizeDuration(cost.durationMs)
+  // 读取缓存优先使用首 token 后的解码时长；旧记录没有该字段时回退到总时长。
+  const duration = normalizeDuration(cost.generationMs) ?? normalizeDuration(cost.durationMs)
   return duration === undefined ? null : cost.usage.output_tokens / (duration / 1000)
 }
 
@@ -218,7 +223,7 @@ export const getMessageBilling = (message: AssistantMessage): MessageBilling => 
     tokens.cacheRead += cost.usage.cache_read_input_tokens
     tokens.cacheCreation += cost.usage.cache_creation_input_tokens
     tokens.output += cost.usage.output_tokens
-    duration += normalizeDuration(cost.durationMs) ?? 0
+    duration += normalizeDuration(cost.generationMs) ?? normalizeDuration(cost.durationMs) ?? 0
   }
   for (const cost of tools) {
     amount += cost.amount
@@ -226,7 +231,11 @@ export const getMessageBilling = (message: AssistantMessage): MessageBilling => 
   for (const cost of speech) {
     amount += cost.amount
   }
-  const timed = entries.every((cost) => normalizeDuration(cost.durationMs) !== undefined)
+  const timed = entries.every(
+    (cost) =>
+      normalizeDuration(cost.generationMs) !== undefined ||
+      normalizeDuration(cost.durationMs) !== undefined
+  )
   return {
     amount,
     calls: entries.length,
