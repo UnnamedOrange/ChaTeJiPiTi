@@ -1,14 +1,25 @@
 import { useMemo, useState } from 'react'
 import clsx from 'clsx'
-import { useTranslate } from '../../i18n/index.js'
-import { providerSelectable, type ProviderModel } from '../../services/providers.js'
-import { selectSessionModel, regenerateReply } from '../../services/chat/store.js'
+import { useTranslate, type TranslationKey } from '../../i18n/index.js'
+import {
+  normalizeThinkingEffort,
+  providerSelectable,
+  thinkingLevelsOf,
+  type ProviderModel,
+  type ThinkingEffort,
+  type ThinkingLevel,
+} from '../../services/providers.js'
+import {
+  selectSessionModel,
+  selectSessionThinking,
+  regenerateReply,
+} from '../../services/chat/store.js'
 import { stopReadAloud } from '../../services/speech/readAloud.js'
 import { useSettings } from '../../services/settings.js'
 import type { AssistantMessage } from '../../services/chat/types.js'
 import { useAnchoredPosition, useDismiss } from '../base/anchored.js'
 import { IconButton } from '../base/IconButton.js'
-import { IconRefreshOutline16 } from '../base/icons.js'
+import { IconChevronRightOutline14, IconRefreshOutline16 } from '../base/icons.js'
 import styles from './RetryMenu.module.css'
 
 type Choice = {
@@ -17,7 +28,19 @@ type Choice = {
   model: ProviderModel
 }
 
-/** 重试按钮旁的菜单：同模型重试，或换模型重试；换模型会提示上下文失效。 */
+const THINKING_LEVEL_LABELS: Readonly<Record<ThinkingLevel, TranslationKey>> = {
+  minimal: 'thinkingEffortMinimal',
+  low: 'thinkingEffortLow',
+  medium: 'thinkingEffortMedium',
+  high: 'thinkingEffortHigh',
+  xhigh: 'thinkingEffortXhigh',
+  max: 'thinkingEffortMax',
+}
+
+/**
+ * 重试菜单：按供应商列出全部模型，当前模型以浅蓝底标出；带思考能力的模型可进入
+ * 二级菜单选择思考强度。目录声明支持对话中切换强度的模型，二级菜单整体浅蓝。
+ */
 export const RetryMenu = ({
   sessionId,
   message,
@@ -30,18 +53,27 @@ export const RetryMenu = ({
   const t = useTranslate()
   const providers = useSettings((state) => state.providers)
   const selection = useSettings((state) => state.selection)
+  const thinkingEffort = useSettings((state) => state.thinkingEffort)
   const [open, setOpen] = useState(false)
-  const { anchorRef, floatingRef, position } = useAnchoredPosition<
-    HTMLSpanElement,
-    HTMLDivElement
-  >(open, {
-    side: 'top',
-    align: 'start',
-    offset: 6,
-    maxHeight: 360,
-    measureKey: open,
-  })
-  const close = () => setOpen(false)
+  const [effortTarget, setEffortTarget] = useState<Choice | null>(null)
+  const { anchorRef, floatingRef, position } = useAnchoredPosition<HTMLSpanElement, HTMLDivElement>(
+    open,
+    {
+      side: 'top',
+      align: 'start',
+      offset: 6,
+      maxHeight: 360,
+      measureKey: open
+        ? effortTarget === null
+          ? 'models'
+          : `${effortTarget.providerId}:${effortTarget.model.id}`
+        : null,
+    }
+  )
+  const close = () => {
+    setOpen(false)
+    setEffortTarget(null)
+  }
   useDismiss(open, [anchorRef, floatingRef], close)
 
   const choices = useMemo<Choice[]>(
@@ -72,18 +104,9 @@ export const RetryMenu = ({
     [choices, message.model, message.providerId, selection.modelId, selection.providerId]
   )
 
-  const others = useMemo(
-    () =>
-      choices.filter(
-        (choice) =>
-          choice.providerId !== same?.providerId || choice.model.id !== same.model.id
-      ),
-    [choices, same]
-  )
-
   const groups = useMemo(() => {
     const byProvider = new Map<string, { name: string; items: Choice[] }>()
-    for (const choice of others) {
+    for (const choice of choices) {
       const group = byProvider.get(choice.providerId)
       if (group) {
         group.items.push(choice)
@@ -92,22 +115,35 @@ export const RetryMenu = ({
       }
     }
     return [...byProvider.entries()]
-  }, [others])
+  }, [choices])
 
-  const retry = (choice: Choice | undefined) => {
+  const retry = (choice: Choice, effort?: ThinkingEffort) => {
     close()
     stopReadAloud()
-    if (
-      choice &&
-      (choice.providerId !== selection.providerId || choice.model.id !== selection.modelId)
-    ) {
-      selectSessionModel(sessionId, {
-        providerId: choice.providerId,
-        modelId: choice.model.id,
-      })
+    if (effort !== undefined) {
+      selectSessionThinking(sessionId, effort)
     }
+    selectSessionModel(sessionId, {
+      providerId: choice.providerId,
+      modelId: choice.model.id,
+    })
     regenerateReply(sessionId, message.id)
   }
+
+  const effortOptions: { value: ThinkingEffort; label: TranslationKey }[] =
+    effortTarget === null
+      ? []
+      : [
+          { value: 'off', label: 'thinkingEffortOff' },
+          { value: 'default', label: 'thinkingEffortDefault' },
+          ...thinkingLevelsOf(effortTarget.model).map((level) => ({
+            value: level,
+            label: THINKING_LEVEL_LABELS[level],
+          })),
+        ]
+  const activeEffort =
+    effortTarget === null ? null : normalizeThinkingEffort(effortTarget.model, thinkingEffort)
+  const allEffortsSelectable = effortTarget?.model.midConvoEffort === true
 
   return (
     <>
@@ -119,46 +155,96 @@ export const RetryMenu = ({
           disabled={disabled}
           aria-haspopup="menu"
           aria-expanded={open}
-          onClick={() => setOpen((value) => !value)}
+          onClick={() => (open ? close() : setOpen(true))}
         />
       </span>
       {open ? (
         <div
           ref={floatingRef}
-          className={styles.menu}
+          className={clsx(styles.menu, allEffortsSelectable && styles.menuAllEfforts)}
           style={position ?? undefined}
           role="menu"
+          aria-label={t('regenerate')}
         >
-          <button type="button" role="menuitem" className={styles.action} onClick={() => retry(same)}>
-            <IconRefreshOutline16 />
-            <span>{t('retry')}</span>
-          </button>
-          <div className={styles.divider} />
-          <div className={styles.sectionTitle}>{t('retryOtherModel')}</div>
-          <div className={clsx(styles.list, 'scrollable')}>
-            {groups.length === 0 ? (
-              <div className={styles.empty}>{t('retryNoOtherModel')}</div>
-            ) : (
-              groups.map(([providerId, group]) => (
-                <div key={providerId} className={styles.group}>
-                  <div className={styles.groupLabel}>{group.name}</div>
-                  <div className={styles.groupWarning}>
-                    {group.items.map((choice) => (
-                      <button
-                        key={`${choice.providerId}:${choice.model.id}`}
-                        type="button"
-                        role="menuitem"
-                        className={styles.option}
-                        onClick={() => retry(choice)}
-                      >
-                        {choice.model.name}
-                      </button>
-                    ))}
+          {effortTarget === null ? (
+            <div className={clsx(styles.list, 'scrollable')}>
+              {groups.length === 0 ? (
+                <div className={styles.empty}>{t('retryNoOtherModel')}</div>
+              ) : (
+                groups.map(([providerId, group]) => (
+                  <div key={providerId} className={styles.group}>
+                    <div className={styles.groupLabel}>{group.name}</div>
+                    {group.items.map((choice) => {
+                      const current =
+                        same !== undefined &&
+                        choice.providerId === same.providerId &&
+                        choice.model.id === same.model.id
+                      const hasEffortLevels = thinkingLevelsOf(choice.model).length > 0
+                      return (
+                        <button
+                          key={`${choice.providerId}:${choice.model.id}`}
+                          type="button"
+                          role="menuitem"
+                          aria-current={current ? 'true' : undefined}
+                          aria-haspopup={hasEffortLevels ? 'menu' : undefined}
+                          className={clsx(styles.option, current && styles.optionCurrent)}
+                          onClick={() =>
+                            hasEffortLevels ? setEffortTarget(choice) : retry(choice)
+                          }
+                        >
+                          <span className={styles.modelName}>{choice.model.name}</span>
+                          {hasEffortLevels ? (
+                            <span className={styles.submenuMark}>
+                              <IconChevronRightOutline14 />
+                            </span>
+                          ) : null}
+                        </button>
+                      )
+                    })}
                   </div>
+                ))
+              )}
+            </div>
+          ) : (
+            <>
+              <div className={styles.subHeader}>
+                <button
+                  type="button"
+                  className={styles.backButton}
+                  aria-label={t('back')}
+                  onClick={() => setEffortTarget(null)}
+                >
+                  <span className={styles.backIcon}>
+                    <IconChevronRightOutline14 />
+                  </span>
+                </button>
+                <div className={styles.subHeading}>
+                  <span className={styles.subTitle}>{t('thinkingEffort')}</span>
+                  <span className={styles.subCaption}>{effortTarget.model.name}</span>
                 </div>
-              ))
-            )}
-          </div>
+              </div>
+              <div className={clsx(styles.list, 'scrollable')}>
+                {effortOptions.map((option) => {
+                  const current = activeEffort === option.value
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={current}
+                      className={clsx(
+                        styles.effortOption,
+                        current && !allEffortsSelectable && styles.effortCurrent
+                      )}
+                      onClick={() => retry(effortTarget, option.value)}
+                    >
+                      {t(option.label)}
+                    </button>
+                  )
+                })}
+              </div>
+            </>
+          )}
         </div>
       ) : null}
     </>

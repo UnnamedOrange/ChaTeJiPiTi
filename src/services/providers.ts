@@ -70,6 +70,8 @@ export type ProviderModel = {
   capabilities: ModelCapabilities
   /** 模型支持的思考强度；缺省时只提供默认与关闭。 */
   thinkingLevelMap?: ThinkingLevelMap
+  /** pi-ai 目录声明该模型支持在同一对话中切换思考强度。 */
+  midConvoEffort?: boolean
   contextWindow?: number
   maxTokens?: number
   cost?: ModelCost
@@ -313,6 +315,7 @@ export const catalogModels = (raw: unknown): ProviderModel[] => {
         ? value.input.filter((item): item is string => typeof item === 'string')
         : []
       const thinkingLevelMap = thinkingLevelMapOf(value.thinkingLevelMap)
+      const compat = isRecord(value.compat) ? value.compat : undefined
       models.set(id, {
         id,
         name: stringOf(value.name) ?? id,
@@ -326,6 +329,7 @@ export const catalogModels = (raw: unknown): ProviderModel[] => {
           thinking: value.reasoning === true,
         },
         ...(thinkingLevelMap === undefined ? {} : { thinkingLevelMap }),
+        ...(compat?.supportsMidConvoEffort === true ? { midConvoEffort: true } : {}),
         ...(numberOf(value.contextWindow) === undefined
           ? {}
           : { contextWindow: numberOf(value.contextWindow) }),

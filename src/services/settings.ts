@@ -161,6 +161,7 @@ const parseModel = (value: unknown, source: Provider['source']): ProviderModel |
       safetyCheck: capabilities.safetyCheck === true,
     },
     ...(thinkingLevelMap === undefined ? {} : { thinkingLevelMap }),
+    ...(value.midConvoEffort === true ? { midConvoEffort: true } : {}),
     ...(typeof value.contextWindow === 'number' ? { contextWindow: value.contextWindow } : {}),
     ...(typeof value.maxTokens === 'number' ? { maxTokens: value.maxTokens } : {}),
     ...(isRecord(value.cost) &&
