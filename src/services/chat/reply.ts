@@ -195,22 +195,24 @@ export const getReplyText = (reply: AssistantMessage) =>
 
 /**
  * 被停止、正常达到输出上限或出错中断的回复可续写。
- * 末条限制由调用方判断，拒绝和客户端工具调用不能续写。
- * 本轮含服务端工具调用或结果（含 READ_LINK 和孤立结果块）的回复不能续写。
- * 服务端模板提示不能作为续写前缀。
+ * 末条限制由调用方判断，安全拒绝与模板提示不能作为续写前缀。
+ * 客户端工具调用未完成时不能续写；报错中断的回复可能停在工具轮次上，
+ * 其 stopReason 与工具块记录的是被中断的那一轮，续写前缀会剔除工具块，因此放行。
  */
 export const canContinueReply = (reply: AssistantMessage): boolean => {
+  const interrupted = reply.status === 'error'
   if (
     !reply.prefix ||
     reply.stopReason === 'refusal' ||
-    reply.stopReason === 'tool_use' ||
-    reply.blocks.some(
-      (block) =>
-        block.type === 'server_tool_use' ||
-        block.type === 'web_search_tool_result' ||
-        block.type === 'web_fetch_tool_result' ||
-        (block.type === 'text' && block.isTemplate)
-    )
+    (!interrupted && reply.stopReason === 'tool_use') ||
+    reply.blocks.some((block) => block.type === 'text' && block.isTemplate) ||
+    (!interrupted &&
+      reply.blocks.some(
+        (block) =>
+          block.type === 'server_tool_use' ||
+          block.type === 'web_search_tool_result' ||
+          block.type === 'web_fetch_tool_result'
+      ))
   ) {
     return false
   }
@@ -220,6 +222,15 @@ export const canContinueReply = (reply: AssistantMessage): boolean => {
     (reply.status === 'done' && reply.stopReason === 'max_tokens')
   )
 }
+
+/**
+ * 续写前缀只保留正文与思考：客户端搜索等工具块不随请求回传，
+ * 服务端工具块则要求调用与结果成对，从错误中断的回复里剔除可以避免孤立工具块。
+ */
+export const toContinuationPrefix = (reply: AssistantMessage): AssistantMessage => ({
+  ...reply,
+  blocks: reply.blocks.filter((block) => block.type === 'text' || block.type === 'thinking'),
+})
 
 /**
  * 已结束或停止且有回答文本的回复才放进上下文；被安全拒绝的轮次不回传。
@@ -278,7 +289,8 @@ const toUserParam = (user: UserMessage, options: RequestMessageOptions): Message
  * - 文本块去掉 citations（服务端忽略）。相邻文本直接拼接，被思考或工具隔开的文本用空行连接；
  *   省略历史思考后仍保留其前后正文的空行；
  * - 工具调用和结果只在模型声明服务端工具能力时保留，且仅限 read_link；
- * - 阅读链接结果原样回传，保留 signature：服务端解密后将页面拼回该轮提问末尾。
+ * - 阅读链接结果原样回传，保留 signature：服务端解密后将页面拼回该轮提问末尾；
+ * - 调用与结果必须成对回传，错误中断的轮次可能只留下其中一侧，孤立的块直接跳过。
  */
 const toAssistantParam = (
   { blocks }: AssistantMessage,
@@ -300,6 +312,17 @@ const toAssistantParam = (
         )
       : []
   )
+  const readLinkUses = new Set<string>()
+  const readLinkResults = new Set<string>()
+  if (serverTools) {
+    for (const block of blocks) {
+      if (block.type === 'server_tool_use' && block.kind === 'read_link') {
+        readLinkUses.add(block.id)
+      } else if (block.type === 'web_fetch_tool_result' && block.kind === 'read_link') {
+        readLinkResults.add(block.tool_use_id)
+      }
+    }
+  }
   /** 正在拼接的文本块；遇到任何非文本块（含不回传的思考块）就结束 */
   let text: TextBlockParam | null = null
   for (const block of blocks) {
@@ -329,6 +352,7 @@ const toAssistantParam = (
       serverTools &&
       block.type === 'server_tool_use' &&
       block.kind === 'read_link' &&
+      readLinkResults.has(block.id) &&
       !unsignedReadLinks.has(block.id)
     ) {
       const { type, id, name, input, kind } = block
@@ -337,6 +361,7 @@ const toAssistantParam = (
       serverTools &&
       block.type === 'web_fetch_tool_result' &&
       block.kind === 'read_link' &&
+      readLinkUses.has(block.tool_use_id) &&
       !unsignedReadLinks.has(block.tool_use_id)
     ) {
       content.push(block)

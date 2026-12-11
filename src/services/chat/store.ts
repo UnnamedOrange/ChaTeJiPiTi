@@ -70,6 +70,7 @@ import {
   getContextRounds,
   getReplyText,
   settleReply,
+  toContinuationPrefix,
   toOpenAIMessages,
   toRequestMessages,
   type ExternalImages,
@@ -1141,7 +1142,11 @@ export const continueReply = (sessionId: string, messageId: string) => {
   updateReply(sessionId, reply)
   updateSession(sessionId, (s) => ({ ...s, updatedAt: Date.now() }))
   persist(sessionId)
-  void streamReply(sessionId, reply, { history: path.slice(0, -2), question, prefix: previous })
+  void streamReply(sessionId, reply, {
+    history: path.slice(0, -2),
+    question,
+    prefix: toContinuationPrefix(previous),
+  })
 }
 
 /** 附件补传失败后重试：保留原回答位置，重新补传并请求 */
