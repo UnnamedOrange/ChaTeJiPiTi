@@ -205,6 +205,7 @@ const StepItem = ({
             loading={thinking}
             cacheKey={`${message.id}-${step.key}`}
             disableLink
+            disablePreview
           />
         </ContentItem>
       )
@@ -217,6 +218,7 @@ const StepItem = ({
             loading={streaming && isLast}
             cacheKey={`${message.id}-${step.key}`}
             disableLink={false}
+            disablePreview
             sources={sources}
           />
         </ContentItem>

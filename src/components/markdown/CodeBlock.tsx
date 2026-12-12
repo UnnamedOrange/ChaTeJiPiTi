@@ -130,16 +130,20 @@ export const CodeBlock = memo(function CodeBlock({
   infostring,
   loading = false,
   closed = false,
+  disablePreview = false,
 }: {
   code: string
   infostring: string
   loading?: boolean
   closed?: boolean
+  /** 过程区的代码块只按普通代码显示，不渲染预览。 */
+  disablePreview?: boolean
 }) {
   const previewLang = infostring.toLowerCase()
-  const preview = Object.hasOwn(CODE_BLOCK_PREVIEWS, previewLang)
-    ? CODE_BLOCK_PREVIEWS[previewLang]
-    : undefined
+  const preview =
+    !disablePreview && Object.hasOwn(CODE_BLOCK_PREVIEWS, previewLang)
+      ? CODE_BLOCK_PREVIEWS[previewLang]
+      : undefined
   const t = useTranslate()
   const trust = useHtmlPreviewTrust()
   const [showPreview, setShowPreview] = useState(true)

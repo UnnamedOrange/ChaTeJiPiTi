@@ -20,7 +20,15 @@ const Html = memo(function Html({ value }: { value: string }) {
   return <span className="ds-markdown-html">{value}</span>
 })
 
-const List = memo(function List({ node, loading }: { node: ListNode; loading: boolean }) {
+const List = memo(function List({
+  node,
+  loading,
+  disablePreview,
+}: {
+  node: ListNode
+  loading: boolean
+  disablePreview: boolean
+}) {
   const ListTag = node.ordered ? 'ol' : 'ul'
   return (
     <ListTag start={node.ordered ? node.start || undefined : undefined}>
@@ -34,7 +42,11 @@ const List = memo(function List({ node, loading }: { node: ListNode; loading: bo
               // □ U+25A1 / ☑ U+2611
               <span className="ds-markdown-task-checkbox">{checked ? '☑  ' : '□  '}</span>
             ) : null}
-            <MarkdownBlockContentOrDefinitionContent nodes={child.children} loading={loading} />
+            <MarkdownBlockContentOrDefinitionContent
+              nodes={child.children}
+              loading={loading}
+              disablePreview={disablePreview}
+            />
           </li>
         )
       })}
@@ -159,9 +171,11 @@ const MarkdownBlockContentOrDefinitionContent = memo(
   function MarkdownBlockContentOrDefinitionContent({
     nodes,
     loading,
+    disablePreview,
   }: {
     nodes: Array<BlockContent | DefinitionContent>
     loading: boolean
+    disablePreview: boolean
   }) {
     return nodes.map((node, index) => {
       switch (node.type) {
@@ -172,7 +186,11 @@ const MarkdownBlockContentOrDefinitionContent = memo(
         case 'blockquote':
           return (
             <blockquote key={index}>
-              <MarkdownBlockContentOrDefinitionContent nodes={node.children} loading={loading} />
+              <MarkdownBlockContentOrDefinitionContent
+                nodes={node.children}
+                loading={loading}
+                disablePreview={disablePreview}
+              />
             </blockquote>
           )
         case 'html':
@@ -199,12 +217,13 @@ const MarkdownBlockContentOrDefinitionContent = memo(
               infostring={node.lang || 'text'}
               loading={loading}
               closed={node.closed}
+              disablePreview={disablePreview}
             />
           )
         case 'table':
           return <Table node={node} key={index} />
         case 'list':
-          return <List key={index} node={node} loading={loading} />
+          return <List key={index} node={node} loading={loading} disablePreview={disablePreview} />
         default:
           // 脚注与定义已在解析时换成段落
           return null
@@ -218,10 +237,13 @@ export const MarkdownAstRenderer = memo(function MarkdownAstRenderer({
   onUpdate,
   className,
   loading = false,
+  disablePreview = false,
 }: {
   ast: Root
   className?: string
   loading?: boolean
+  /** 过程区禁用代码块预览。 */
+  disablePreview?: boolean
   /**
    * layoutEffect 之后触发 -> 进行页面滚动
    */
@@ -240,9 +262,10 @@ export const MarkdownAstRenderer = memo(function MarkdownAstRenderer({
         <MarkdownBlockContentOrDefinitionContent
           nodes={ast.children as Array<BlockContent | DefinitionContent>}
           loading={loading}
+          disablePreview={disablePreview}
         />
       </div>
     ),
-    [className, ast.children, loading]
+    [className, ast.children, loading, disablePreview]
   )
 })

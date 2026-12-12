@@ -17,6 +17,7 @@ export const Markdown = memo(function Markdown({
   cacheKey,
   className,
   disableLink,
+  disablePreview,
   sources,
 }: {
   content: string
@@ -24,6 +25,8 @@ export const Markdown = memo(function Markdown({
   cacheKey: string
   className?: string
   disableLink: boolean
+  /** 过程区禁用 HTML/SVG/Mermaid 代码预览，只按普通代码块显示。 */
+  disablePreview?: boolean
   sources?: Source[]
 }) {
   const scrollToBottom = useScrollToBottom()
@@ -38,6 +41,7 @@ export const Markdown = memo(function Markdown({
       className={className}
       ast={ast}
       loading={loading}
+      disablePreview={disablePreview}
       onUpdate={scrollToBottom}
     />
   ) : null
