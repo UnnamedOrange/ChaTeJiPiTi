@@ -204,9 +204,20 @@ export const createBuiltinProvider = (apiKey: string | null): Provider => ({
     },
     {
       id: 'deepseek-v4-pro',
-      name: 'DeepSeek V4.1 Pro',
-      protocol: 'anthropic-messages',
-      capabilities: { ...FULL_CAPABILITIES },
+      name: 'DeepSeek V4 Pro',
+      // 官方只为 Flash 提供搜索、读链与标题等 Anthropic 扩展；Pro 改用 OpenAI 兼容接口，由客户端工具实现。
+      protocol: 'openai-completions',
+      baseUrl: `${API_ORIGIN}/v1`,
+      capabilities: {
+        images: true,
+        files: false,
+        thinking: true,
+        search: false,
+        readLinks: false,
+        title: false,
+        latestReminder: false,
+        safetyCheck: false,
+      },
       thinkingLevelMap: { high: 'high', max: 'max' },
       contextWindow: 1_000_000,
       maxTokens: 128_000,
@@ -216,7 +227,7 @@ export const createBuiltinProvider = (apiKey: string | null): Provider => ({
   ],
 })
 
-/** 让内置供应商始终存在，并保留用户已经填写的 Key 与地址。 */
+/** 让内置供应商始终存在，并保留用户已经填写的 Key 与地址；模型定义以内置硬编码为准。 */
 export const withBuiltinProvider = (providers: Provider[], apiKey: string | null): Provider[] => {
   const builtin = providers.find((provider) => provider.id === BUILTIN_PROVIDER_ID)
   if (builtin) {
@@ -226,15 +237,7 @@ export const withBuiltinProvider = (providers: Provider[], apiKey: string | null
         ? {
             ...provider,
             apiKey: provider.apiKey ?? fallback.apiKey,
-            models:
-              provider.models.length > 0
-                ? provider.models.map((model) => {
-                    const official = fallback.models.find((item) => item.id === model.id)
-                    return official
-                      ? { ...model, thinkingLevelMap: official.thinkingLevelMap }
-                      : model
-                  })
-                : fallback.models,
+            models: fallback.models,
           }
         : provider
     )
