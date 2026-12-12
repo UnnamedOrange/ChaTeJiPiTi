@@ -299,6 +299,48 @@ export const IconRefreshOutline16 = () => (
   </svg>
 )
 
+export const IconLockOutline16 = () => (
+  <svg width={16} height={16} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <rect
+      x="3.35"
+      y="7.05"
+      width="9.3"
+      height="6.95"
+      rx="1.6"
+      stroke="currentColor"
+      strokeWidth="1.2"
+    />
+    <path
+      d="M5.35 7.05V5.35a2.65 2.65 0 0 1 5.3 0v1.7"
+      stroke="currentColor"
+      strokeWidth="1.2"
+      strokeLinecap="round"
+    />
+    <circle cx="8" cy="10.55" r="0.95" fill="currentColor" />
+  </svg>
+)
+
+export const IconLockOpenOutline16 = () => (
+  <svg width={16} height={16} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <rect
+      x="3.35"
+      y="7.05"
+      width="9.3"
+      height="6.95"
+      rx="1.6"
+      stroke="currentColor"
+      strokeWidth="1.2"
+    />
+    <path
+      d="M5.35 7.05V5.35a2.65 2.65 0 0 1 5.2-.55"
+      stroke="currentColor"
+      strokeWidth="1.2"
+      strokeLinecap="round"
+    />
+    <circle cx="8" cy="10.55" r="0.95" fill="currentColor" />
+  </svg>
+)
+
 export const IconSendOutline16 = () => (
   <svg width={16} height={16} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
     <path

@@ -1,17 +1,26 @@
 import { useTranslate } from '../../i18n/index.js'
 import { memo, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import clsx from 'clsx'
 import Prism from 'prismjs'
 import {
   getHighlightLang,
   isHighlightLoaded,
   loadHighlight,
 } from '../../services/markdown/highlight.js'
-import { IconCheckOutline16, IconCopyOutline16 } from '../base/icons.js'
+import {
+  IconCheckOutline16,
+  IconCopyOutline16,
+  IconLockOpenOutline16,
+  IconLockOutline16,
+} from '../base/icons.js'
 import { showToast } from '../base/toastState.js'
 import { copyText } from '../../utils/clipboard.js'
 import { CODE_BLOCK_PREVIEWS, type CodeBlockPreview } from './codeBlockPreviews.js'
+import { HtmlTrustDialog } from './HtmlTrustDialog.js'
 import { PreviewExpandButton } from './PreviewExpandButton.js'
 import { PreviewRefreshButton } from './PreviewRefreshButton.js'
+import { useHtmlCodeHash } from './useHtmlCodeHash.js'
+import { useHtmlPreviewTrust } from './htmlPreviewTrust.js'
 import { usePreviewExpanded } from './usePreviewExpanded.js'
 import styles from './CodeBlock.module.css'
 
@@ -22,6 +31,9 @@ const CodeInfoRow = ({
   preview,
   showPreview,
   onTogglePreview,
+  canTrust,
+  trusted,
+  onTrust,
   canRefresh,
   onRefresh,
   canExpand,
@@ -33,6 +45,9 @@ const CodeInfoRow = ({
   preview?: CodeBlockPreview
   showPreview: boolean
   onTogglePreview: () => void
+  canTrust: boolean
+  trusted: boolean
+  onTrust: () => void
   canRefresh: boolean
   onRefresh: () => void
   canExpand: boolean
@@ -66,11 +81,26 @@ const CodeInfoRow = ({
         <span className={styles.name}>{infostring}</span>
       )}
       <div className={styles.actions}>
+        {canTrust ? (
+          <button
+            type="button"
+            className={clsx('md-preview-expand', styles.trustButton, trusted && styles.trusted)}
+            aria-label={t(trusted ? 'htmlTrustRemove' : 'htmlTrustAdd')}
+            aria-pressed={trusted}
+            title={t(trusted ? 'htmlTrustRemove' : 'htmlTrustAdd')}
+            onClick={onTrust}
+          >
+            {trusted ? <IconLockOpenOutline16 /> : <IconLockOutline16 />}
+            <span>{t(trusted ? 'htmlTrustTrusted' : 'htmlTrustAction')}</span>
+          </button>
+        ) : null}
         {canRefresh && <PreviewRefreshButton onRefresh={onRefresh} />}
         {canExpand && <PreviewExpandButton expanded={expanded} onToggle={onToggleExpand} />}
         <button
           type="button"
           className={styles.button}
+          aria-label={t(copied ? 'copied' : 'copy')}
+          title={t(copied ? 'copied' : 'copy')}
           onClick={async () => {
             let copied: boolean
             if (preview && showPreview && preview.copy) {
@@ -110,7 +140,10 @@ export const CodeBlock = memo(function CodeBlock({
   const preview = Object.hasOwn(CODE_BLOCK_PREVIEWS, previewLang)
     ? CODE_BLOCK_PREVIEWS[previewLang]
     : undefined
+  const t = useTranslate()
+  const trust = useHtmlPreviewTrust()
   const [showPreview, setShowPreview] = useState(true)
+  const [trustOpen, setTrustOpen] = useState(false)
   const { expanded, toggle, collapse } = usePreviewExpanded()
   // 预览真正可展开后才显示标题栏入口；空内容、流式与构建失败由预览组件上报。
   const [previewReady, setPreviewReady] = useState(false)
@@ -119,6 +152,13 @@ export const CodeBlock = memo(function CodeBlock({
   const handleRefreshReady = useCallback((refresh: (() => void) | null) => {
     previewRefresh.current = refresh
   }, [])
+  const trustable = preview?.trustable === true && trust !== null
+  const trustCode = trustable && showPreview && closed && code.trim() ? code : null
+  const { hash: trustHash, pending: trustPending } = useHtmlCodeHash(trustCode)
+  const trusted = trustHash !== null && trust?.isTrusted(trustHash) === true
+  const canTrust = previewReady && trustHash !== null && trust !== null
+  // 哈希算完前先不挂预览，避免已信任的块先用不透明沙箱加载一遍再重挂。
+  const waitingForTrust = trustable && showPreview && closed && code.trim() !== '' && trustPending
   // 语言包注册在全局 Prism 上，每次渲染直接判断；加载完成后触发一次重渲染
   const rerender = useReducer((n: number) => n + 1, 0)[1]
   const lang = getHighlightLang(infostring)
@@ -141,8 +181,25 @@ export const CodeBlock = memo(function CodeBlock({
     const name = lang !== null && loaded ? lang : 'plaintext'
     return Prism.highlight(code, Prism.languages[name], name)
   }, [code, lang, loaded])
-  const canExpand = Boolean(preview && showPreview && previewReady)
+  const canExpand = Boolean(preview && showPreview && previewReady && !waitingForTrust)
   const canRefresh = Boolean(canExpand && preview?.refreshable)
+  /** 未信任时先确认风险；已信任时直接撤销并回到隔离沙箱。 */
+  const toggleTrust = () => {
+    if (trustHash === null || !trust) {
+      return
+    }
+    if (trusted) {
+      trust.setTrusted(trustHash, false)
+      return
+    }
+    setTrustOpen(true)
+  }
+  const confirmTrust = () => {
+    if (trustHash !== null && trust) {
+      trust.setTrusted(trustHash, true)
+    }
+    setTrustOpen(false)
+  }
   useEffect(() => {
     // 预览在展开期间变为不可用（例如内容被替换或渲染失败）时自动收起。
     if (expanded && !canExpand) {
@@ -166,6 +223,9 @@ export const CodeBlock = memo(function CodeBlock({
             setPreviewReady(false)
             setShowPreview((show) => !show)
           }}
+          canTrust={canTrust}
+          trusted={trusted}
+          onTrust={toggleTrust}
           canRefresh={canRefresh}
           onRefresh={() => previewRefresh.current?.()}
           canExpand={canExpand}
@@ -174,18 +234,32 @@ export const CodeBlock = memo(function CodeBlock({
         />
       </div>
       {Preview && showPreview ? (
-        <Preview
-          code={code}
-          loading={loading}
-          closed={closed}
-          expanded={expanded}
-          onToggleExpand={toggle}
-          onReadyChange={setPreviewReady}
-          onRefreshReady={handleRefreshReady}
-        />
+        waitingForTrust ? (
+          <div className="md-html-preview">
+            <div className="md-html-status" role="status">
+              {t('htmlTrustChecking')}
+            </div>
+          </div>
+        ) : (
+          <Preview
+            code={code}
+            loading={loading}
+            closed={closed}
+            expanded={expanded}
+            trusted={trusted}
+            onToggleExpand={toggle}
+            onReadyChange={setPreviewReady}
+            onRefreshReady={handleRefreshReady}
+          />
+        )
       ) : (
         <pre dangerouslySetInnerHTML={{ __html: renderedHtml }}></pre>
       )}
+      <HtmlTrustDialog
+        open={trustOpen}
+        onCancel={() => setTrustOpen(false)}
+        onConfirm={confirmTrust}
+      />
     </div>
   )
 })

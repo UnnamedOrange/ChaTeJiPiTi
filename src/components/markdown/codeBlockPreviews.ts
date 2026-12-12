@@ -13,11 +13,14 @@ export interface CodeBlockPreview {
   switchLabel: TranslationKey
   /** 预览支持重新加载时，在标题栏和展开层显示刷新入口。 */
   refreshable?: boolean
+  /** 预览支持逐块信任时，在标题栏显示信任入口。 */
+  trustable?: boolean
   component: ComponentType<{
     code: string
     loading: boolean
     closed?: boolean
     expanded: boolean
+    trusted?: boolean
     onToggleExpand: () => void
     onReadyChange: (ready: boolean) => void
     onRefreshReady?: (refresh: (() => void) | null) => void
@@ -50,5 +53,6 @@ export const CODE_BLOCK_PREVIEWS: Record<string, CodeBlockPreview> = {
     switchLabel: 'htmlSwitchLabel',
     component: HtmlPreview,
     refreshable: true,
+    trustable: true,
   },
 }

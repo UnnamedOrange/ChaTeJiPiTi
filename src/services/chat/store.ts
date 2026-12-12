@@ -399,8 +399,14 @@ const updateReply = (sessionId: string, reply: AssistantMessage) =>
   updateSession(sessionId, (session) => ({
     ...session,
     messages: session.messages.map((message) =>
-      message.id === reply.id
-        ? { ...reply, parentId: message.parentId, selectedChildId: message.selectedChildId }
+      message.id === reply.id && message.role === 'assistant'
+        ? {
+            ...reply,
+            // 信任是本地元数据，不受流式正文更新覆盖。
+            trustedHtml: message.trustedHtml,
+            parentId: message.parentId,
+            selectedChildId: message.selectedChildId,
+          }
         : message
     ),
   }))
@@ -431,6 +437,46 @@ export const recordMessageSpeechCost = (sessionId: string, messageId: string, co
       updateSessionUsage(updated)
     }
   })
+}
+
+/** 记录某条回答里受信任的 HTML 内容哈希；只存在本机会话，不进历史导入导出。 */
+export const setHtmlPreviewTrust = (
+  sessionId: string,
+  messageId: string,
+  hash: string,
+  trusted: boolean
+) => {
+  if (get().importingHistory || deletingSessions.has(sessionId)) {
+    return
+  }
+  let changed = false
+  updateSession(sessionId, (session) => {
+    const target = session.messages.find((message) => message.id === messageId)
+    if (target?.role !== 'assistant') {
+      return session
+    }
+    const hashes = new Set(target.trustedHtml ?? [])
+    if (hashes.has(hash) === trusted) {
+      return session
+    }
+    if (trusted) {
+      hashes.add(hash)
+    } else {
+      hashes.delete(hash)
+    }
+    changed = true
+    return {
+      ...session,
+      messages: session.messages.map((message) =>
+        message.id === messageId && message.role === 'assistant'
+          ? { ...message, trustedHtml: hashes.size > 0 ? [...hashes] : undefined }
+          : message
+      ),
+    }
+  })
+  if (changed) {
+    persist(sessionId)
+  }
 }
 
 const persist = (sessionId: string): Promise<void> => {

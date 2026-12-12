@@ -1,9 +1,10 @@
 .container {
   display: flex;
-  width: 100%;
-  justify-content: space-between;
+  flex-wrap: wrap;
   align-items: center;
+  width: 100%;
   padding: 6px;
+  row-gap: 2px;
 }
 
 .name {
@@ -16,8 +17,27 @@
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 2px;
+  margin-left: auto;
+}
+
+/* 手机上三个次要操作只留图标，信任状态仍显示文字；更宽时文字恢复，放不下由换行兜底。 */
+@media not all and (min-width: 480px) {
+  .actions button:not(.trustButton) span {
+    display: none;
+  }
+}
+
+/* 未信任用红色闭合锁提示风险；信任后换成灰色开锁，表示缓存已启用。 */
+.actions .trustButton {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.actions .trustButton.trusted {
+  color: var(--dsw-alias-label-secondary);
 }
 
 .button {

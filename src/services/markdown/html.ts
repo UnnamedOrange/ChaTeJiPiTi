@@ -1,8 +1,11 @@
 /** 宿主页面据此识别预览 iframe 发来的高度消息。 */
 export const HTML_PREVIEW_MESSAGE_SOURCE = 'chat-demo-html-preview'
 
-/** 预览文档只允许执行内联脚本，且与宿主页面保持不同源。 */
+/** 未信任的预览：只允许执行脚本，与宿主页面保持不同源，外部资源因此无法复用浏览器缓存。 */
 export const HTML_PREVIEW_SANDBOX = 'allow-scripts'
+
+/** 用户逐块确认信任后使用：与宿主页面同源，外部资源可使用浏览器缓存；生成的 HTML 也因此能访问应用数据。 */
+export const HTML_PREVIEW_TRUSTED_SANDBOX = 'allow-scripts allow-same-origin'
 
 /** 显式拒绝敏感能力与全屏，预览页不能向用户索取授权。 */
 export const HTML_PREVIEW_ALLOW =

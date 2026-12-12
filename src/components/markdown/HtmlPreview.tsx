@@ -1,10 +1,11 @@
 import { useTranslate } from '../../i18n/index.js'
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTheme } from '../../app/theme.js'
 import {
   HTML_PREVIEW_ALLOW,
   HTML_PREVIEW_MESSAGE_SOURCE,
   HTML_PREVIEW_SANDBOX,
+  HTML_PREVIEW_TRUSTED_SANDBOX,
   renderHtml,
 } from '../../services/markdown/html.js'
 import { PreviewExpandButton } from './PreviewExpandButton.js'
@@ -24,6 +25,7 @@ export const HtmlPreview = memo(function HtmlPreview({
   loading,
   closed = false,
   expanded,
+  trusted = false,
   onToggleExpand,
   onReadyChange,
   onRefreshReady,
@@ -32,6 +34,7 @@ export const HtmlPreview = memo(function HtmlPreview({
   loading: boolean
   closed?: boolean
   expanded: boolean
+  trusted?: boolean
   onToggleExpand: () => void
   onReadyChange: (ready: boolean) => void
   onRefreshReady?: (refresh: (() => void) | null) => void
@@ -51,6 +54,11 @@ export const HtmlPreview = memo(function HtmlPreview({
     onRefreshReady?.(refresh)
     return () => onRefreshReady?.(null)
   }, [onRefreshReady, refresh])
+  // 切换 sandbox 必须重挂 iframe；先清掉加载标记，避免新文档首次加载被误判为页面自行导航。
+  useLayoutEffect(() => {
+    loadedDocRef.current = null
+    setHeight(INITIAL_HEIGHT)
+  }, [trusted])
   // 只有闭合的代码块才解析和挂载 iframe；流式阶段的新片段不会触发执行。
   const srcDoc = useMemo(() => (closed ? renderHtml(code, dark) : null), [closed, code, dark])
   const handleLoad = () => {
@@ -155,10 +163,10 @@ export const HtmlPreview = memo(function HtmlPreview({
         <PreviewExpandButton expanded={expanded} onToggle={onToggleExpand} />
       </div>
       <iframe
-        key={reloadToken}
+        key={`${trusted ? 'trusted' : 'untrusted'}-${reloadToken}`}
         ref={iframeRef}
         className="md-html-frame"
-        sandbox={HTML_PREVIEW_SANDBOX}
+        sandbox={trusted ? HTML_PREVIEW_TRUSTED_SANDBOX : HTML_PREVIEW_SANDBOX}
         allow={HTML_PREVIEW_ALLOW}
         referrerPolicy="no-referrer"
         title={t('htmlFrameTitle')}
