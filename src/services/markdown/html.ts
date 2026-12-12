@@ -42,7 +42,7 @@ const baseStyle = (dark: boolean) => `:where(html) {
 }
 `
 
-/** 预览脚本：上报内容高度、转发 Esc，并阻止链接和表单把 iframe 导航走。 */
+/** 预览脚本：上报内容高度、转发 Esc；页面自己处理不了的链接和表单才兜底阻止 iframe 导航走。 */
 const previewScript = `(() => {
   const source = ${JSON.stringify(HTML_PREVIEW_MESSAGE_SOURCE)}
   let lastHeight = -1
@@ -78,29 +78,32 @@ const previewScript = `(() => {
     },
     true
   )
+  // 页面自己的路由先在冒泡阶段处理点击；没人阻止默认行为时再兜底。
   const stopNavigation = (event) => {
-    const target = event.target
-    if (!(target instanceof Element)) {
+    if (event.defaultPrevented) {
       return
     }
-    const anchor = target.closest('a[href]')
-    if (anchor) {
-      const href = anchor.getAttribute('href')
-      if (!href || !href.startsWith('#')) {
-        event.preventDefault()
-      }
+    const anchor = event
+      .composedPath()
+      .find((node) => node instanceof HTMLAnchorElement && node.hasAttribute('href'))
+    if (!anchor) {
       return
     }
-    if (
-      target.closest(
-        'button[type="submit"], button:not([type]), input[type="submit"], input[type="image"]'
-      )
-    ) {
-      event.preventDefault()
+    const href = anchor.getAttribute('href')
+    event.preventDefault()
+    if (href && href.startsWith('#')) {
+      // srcdoc 的片段链接按父页面 URL 解析，直接放行会把 iframe 导航走；
+      // 写回当前文档的 hash，:target 与 hashchange 才能生效。
+      location.hash = href
     }
   }
-  addEventListener('click', stopNavigation, true)
-  addEventListener('submit', (event) => event.preventDefault(), true)
+  addEventListener('click', stopNavigation)
+  // 表单同样等页面的 submit 处理器先跑；没人处理时再兜底阻止提交。
+  addEventListener('submit', (event) => {
+    if (!event.defaultPrevented) {
+      event.preventDefault()
+    }
+  })
   schedule()
 })()
 `
