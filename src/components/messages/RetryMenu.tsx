@@ -10,7 +10,9 @@ import {
   type ThinkingLevel,
 } from '../../services/providers.js'
 import {
+  modelCanSearch,
   selectSessionModel,
+  selectSessionSearch,
   selectSessionThinking,
   regenerateReply,
 } from '../../services/chat/store.js'
@@ -20,7 +22,11 @@ import type { AssistantMessage } from '../../services/chat/types.js'
 import { useAnchoredPosition, useDismiss } from '../base/anchored.js'
 import { IconButton } from '../base/IconButton.js'
 import { Tooltip } from '../base/Tooltip.js'
-import { IconChevronRightOutline14, IconRefreshOutline16 } from '../base/icons.js'
+import {
+  IconChevronRightOutline14,
+  IconGlobeLanguageOutline14,
+  IconRefreshOutline16,
+} from '../base/icons.js'
 import styles from './RetryMenu.module.css'
 
 type Choice = {
@@ -39,9 +45,10 @@ const THINKING_LEVEL_LABELS: Readonly<Record<ThinkingLevel, TranslationKey>> = {
 }
 
 /**
- * 重试菜单：按供应商列出全部模型，该条回答实际使用的模型以浅蓝底标出；带思考能力的
- * 模型可进入二级菜单选择思考强度，同样标出实际使用的强度。目录声明支持对话中切换
- * 强度的模型，二级菜单整体浅蓝。高亮只取自回答记录，没有记录或对应模型当前不可选时不标出。
+ * 重试菜单：顶部是原样重试与切换联网状态的重试，回答当时联网则改为不带联网重试；
+ * 下方按供应商列出全部模型，该条回答实际使用的模型以浅蓝底标出。带思考能力的模型
+ * 可进入二级菜单选择思考强度，同样标出实际使用的强度。目录声明支持对话中切换强度的
+ * 模型，二级菜单整体浅蓝。高亮只取自回答记录，没有记录或对应模型当前不可选时不标出。
  */
 export const RetryMenu = ({
   sessionId,
@@ -54,6 +61,7 @@ export const RetryMenu = ({
 }) => {
   const t = useTranslate()
   const providers = useSettings((state) => state.providers)
+  const selection = useSettings((state) => state.selection)
   const [open, setOpen] = useState(false)
   const [effortTarget, setEffortTarget] = useState<Choice | null>(null)
   const { anchorRef, floatingRef, position } = useAnchoredPosition<HTMLSpanElement, HTMLDivElement>(
@@ -101,6 +109,17 @@ export const RetryMenu = ({
     [choices, message.model, message.providerId]
   )
 
+  /** 顶部重试按这条回答的模型发出；回答没有可用记录时回退到当前选择。 */
+  const retryChoice =
+    usedChoice ??
+    choices.find(
+      (choice) =>
+        choice.providerId === selection.providerId && choice.model.id === selection.modelId
+    ) ??
+    null
+  const searchAvailable = retryChoice !== null && modelCanSearch(retryChoice.model)
+  const usedSearch = message.search === true
+
   const groups = useMemo(() => {
     const byProvider = new Map<string, { name: string; items: Choice[] }>()
     for (const choice of choices) {
@@ -128,6 +147,25 @@ export const RetryMenu = ({
   }
 
   const messageEffort = message.thinkingEffort ?? (message.thinking === true ? 'default' : 'off')
+  /** 顶部重试沿用回答的模型与强度；指定联网状态时同步到输入框的联网开关。 */
+  const retryAsRecorded = (search?: boolean) => {
+    close()
+    stopReadAloud()
+    if (search !== undefined) {
+      selectSessionSearch(sessionId, search)
+    }
+    regenerateReply(sessionId, message.id, {
+      ...(usedChoice
+        ? {
+            selection: {
+              providerId: usedChoice.providerId,
+              modelId: usedChoice.model.id,
+            },
+            thinkingEffort: messageEffort,
+          }
+        : {}),
+    })
+  }
   const effortOptions: { value: ThinkingEffort; label: TranslationKey }[] =
     effortTarget === null
       ? []
@@ -198,44 +236,79 @@ export const RetryMenu = ({
           aria-label={t('regenerate')}
         >
           {effortTarget === null ? (
-            <div className={clsx(styles.list, 'scrollable')}>
-              {groups.length === 0 ? (
-                <div className={styles.empty}>{t('retryNoOtherModel')}</div>
-              ) : (
-                groups.map(([providerId, group]) => (
-                  <div key={providerId} className={styles.group}>
-                    <div className={styles.groupLabel}>{group.name}</div>
-                    {group.items.map((choice) => {
-                      const current =
-                        usedChoice !== undefined &&
-                        choice.providerId === usedChoice.providerId &&
-                        choice.model.id === usedChoice.model.id
-                      const hasEffortLevels = thinkingLevelsOf(choice.model).length > 0
-                      return (
-                        <button
-                          key={`${choice.providerId}:${choice.model.id}`}
-                          type="button"
-                          role="menuitem"
-                          aria-current={current ? 'true' : undefined}
-                          aria-haspopup={hasEffortLevels ? 'menu' : undefined}
-                          className={clsx(styles.option, current && styles.optionCurrent)}
-                          onClick={() =>
-                            hasEffortLevels ? setEffortTarget(choice) : retry(choice)
-                          }
-                        >
-                          <span className={styles.modelName}>{choice.model.name}</span>
-                          {hasEffortLevels ? (
-                            <span className={styles.submenuMark}>
-                              <IconChevronRightOutline14 />
-                            </span>
-                          ) : null}
-                        </button>
-                      )
-                    })}
-                  </div>
-                ))
-              )}
-            </div>
+            <>
+              <div className={styles.actions}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={styles.option}
+                  onClick={() => retryAsRecorded()}
+                >
+                  <span className={styles.optionIcon}>
+                    <IconRefreshOutline16 />
+                  </span>
+                  <span className={styles.modelName}>
+                    {retryChoice === null
+                      ? t('retry')
+                      : t('retryWithModel', { model: retryChoice.model.name })}
+                  </span>
+                </button>
+                {searchAvailable ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={styles.option}
+                    onClick={() => retryAsRecorded(!usedSearch)}
+                  >
+                    <span className={styles.optionIcon}>
+                      <IconGlobeLanguageOutline14 />
+                    </span>
+                    <span className={styles.modelName}>
+                      {t(usedSearch ? 'retryWithoutSearch' : 'retryWithSearch')}
+                    </span>
+                  </button>
+                ) : null}
+              </div>
+              <div className={styles.divider} role="separator" />
+              <div className={clsx(styles.list, styles.modelList, 'scrollable')}>
+                {groups.length === 0 ? (
+                  <div className={styles.empty}>{t('retryNoOtherModel')}</div>
+                ) : (
+                  groups.map(([providerId, group]) => (
+                    <div key={providerId} className={styles.group}>
+                      <div className={styles.groupLabel}>{group.name}</div>
+                      {group.items.map((choice) => {
+                        const current =
+                          usedChoice !== undefined &&
+                          choice.providerId === usedChoice.providerId &&
+                          choice.model.id === usedChoice.model.id
+                        const hasEffortLevels = thinkingLevelsOf(choice.model).length > 0
+                        return (
+                          <button
+                            key={`${choice.providerId}:${choice.model.id}`}
+                            type="button"
+                            role="menuitem"
+                            aria-current={current ? 'true' : undefined}
+                            aria-haspopup={hasEffortLevels ? 'menu' : undefined}
+                            className={clsx(styles.option, current && styles.optionCurrent)}
+                            onClick={() =>
+                              hasEffortLevels ? setEffortTarget(choice) : retry(choice)
+                            }
+                          >
+                            <span className={styles.modelName}>{choice.model.name}</span>
+                            {hasEffortLevels ? (
+                              <span className={styles.submenuMark}>
+                                <IconChevronRightOutline14 />
+                              </span>
+                            ) : null}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  ))
+                )}
+              </div>
+            </>
           ) : (
             <>
               <div className={styles.subHeader}>

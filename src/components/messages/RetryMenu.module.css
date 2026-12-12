@@ -39,6 +39,25 @@
   overscroll-behavior: contain;
 }
 
+/* 一级菜单顶部多了重试项，模型列表相应收窄，避免整个浮层过高 */
+.modelList {
+  max-height: 132px;
+}
+
+/* 顶部重试固定在菜单上方，只有模型列表随高度收缩滚动 */
+.actions {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+
+.divider {
+  flex-shrink: 0;
+  height: 1px;
+  margin: 4px;
+  background: var(--dsw-alias-border-l2);
+}
+
 .group {
   padding: 2px 0 4px;
 }
@@ -99,6 +118,12 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.optionIcon {
+  display: flex;
+  flex-shrink: 0;
+  color: var(--dsw-alias-label-secondary);
 }
 
 .submenuMark {

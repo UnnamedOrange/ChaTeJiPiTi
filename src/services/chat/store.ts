@@ -605,14 +605,20 @@ export const selectSessionThinking = (sessionId: string | null, effort: Thinking
 }
 
 /** 联网搜索随会话保存，切回会话时恢复；模型不支持时请求构造会忽略。 */
-export const toggleSessionSearch = (sessionId: string | null) => {
-  const search = !useSettings.getState().search
-  setSearch(search)
+export const selectSessionSearch = (sessionId: string | null, search: boolean) => {
+  if (useSettings.getState().search !== search) {
+    setSearch(search)
+  }
   if (sessionId === null) {
     saveNewChatSettings({ thinkingEffort: useSettings.getState().thinkingEffort, search })
   } else {
     saveSessionSettings(sessionId)
   }
+}
+
+/** 切换联网搜索并随会话保存。 */
+export const toggleSessionSearch = (sessionId: string | null) => {
+  selectSessionSearch(sessionId, !useSettings.getState().search)
 }
 
 /** 选择模型只改当前界面；欢迎页会单独记录，老会话等到真正请求时才更新。 */
@@ -623,14 +629,26 @@ export const selectSessionModel = (sessionId: string | null, selection: ModelSel
   }
 }
 
-/** 按当前选择创建回复；目录缺失时返回 null，由调用方拒绝发送。 */
-const createReply = (): AssistantMessage | null => {
-  const { thinkingEffort, search } = useSettings.getState()
-  const selected = currentModel()
+type ReplyOptions = {
+  /** 本次请求使用的模型；缺省沿用当前选择。 */
+  selection?: ModelSelection
+  /** 本次请求的思考强度；缺省沿用当前开关。 */
+  thinkingEffort?: ThinkingEffort
+}
+
+/** 按当前选择创建回复，可覆盖本次请求的模型与思考强度；目录缺失时返回 null，由调用方拒绝发送。 */
+const createReply = (options: ReplyOptions = {}): AssistantMessage | null => {
+  const settings = useSettings.getState()
+  const selected = options.selection
+    ? findModel(settings.providers, options.selection)
+    : currentModel()
   if (!selected) {
     return null
   }
-  const effort = normalizeThinkingEffort(selected.model, thinkingEffort)
+  const effort = normalizeThinkingEffort(
+    selected.model,
+    options.thinkingEffort ?? settings.thinkingEffort
+  )
   return {
     id: createId(),
     role: 'assistant',
@@ -639,7 +657,7 @@ const createReply = (): AssistantMessage | null => {
     model: selected.model.id,
     thinking: effort !== 'off',
     thinkingEffort: effort,
-    search: search && modelCanSearch(selected.model),
+    search: settings.search && modelCanSearch(selected.model),
     prefix: true,
     status: 'pending',
     blocks: [],
@@ -1069,8 +1087,11 @@ export const sendMessage = (targetSessionId: string | null) => {
   return true
 }
 
-/** 重新生成当前路径上的回答：在原问题下新增版本，不覆盖旧回答和后续对话。 */
-export const regenerateReply = (sessionId: string, messageId?: string) => {
+/**
+ * 重新生成当前路径上的回答：在原问题下新增版本，不覆盖旧回答和后续对话。
+ * 传入 options 时按其中的模型与思考强度发出本次请求，不改动会话当前选择。
+ */
+export const regenerateReply = (sessionId: string, messageId?: string, options?: ReplyOptions) => {
   if (get().importingHistory || deletingSessions.has(sessionId)) {
     return
   }
@@ -1086,7 +1107,7 @@ export const regenerateReply = (sessionId: string, messageId?: string) => {
     return
   }
   const history = path.slice(0, index - 1)
-  const reply = createReply()
+  const reply = createReply(options)
   if (!reply) {
     return
   }
