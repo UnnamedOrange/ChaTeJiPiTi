@@ -16,8 +16,10 @@
   background: var(--dsw-alias-bg-base);
 }
 
+/* 折叠时避开左上角按钮组，并与其垂直居中 */
 .withCollapsedSider {
-  padding-left: 113px;
+  padding-left: var(--sider-collapsed-inset);
+  padding-bottom: 8px;
 }
 
 .inputContainer {

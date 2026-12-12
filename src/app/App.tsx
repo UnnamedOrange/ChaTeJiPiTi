@@ -153,7 +153,7 @@ export const App = () => {
                 siderCollapsed={siderCollapsed}
               />
             ) : (
-              <Welcome />
+              <Welcome siderCollapsed={siderCollapsed} />
             )}
           </div>
         </main>

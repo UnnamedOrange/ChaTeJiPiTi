@@ -1,3 +1,4 @@
+import clsx from 'clsx'
 import { useIsMobile } from '../../app/viewport.js'
 import { useTranslate } from '../../i18n/index.js'
 import { ChatInput } from '../chatInput/ChatInput.js'
@@ -7,7 +8,7 @@ import { SystemPromptCard } from './SystemPromptCard.js'
 import styles from './Welcome.module.css'
 
 /** 新对话：问候语 + 系统提示词 + 输入框。桌面端居中；移动端输入框吸底 */
-export const Welcome = () => {
+export const Welcome = ({ siderCollapsed }: { siderCollapsed: boolean }) => {
   const t = useTranslate()
   const isMobile = useIsMobile()
   return (
@@ -15,7 +16,7 @@ export const Welcome = () => {
       {isMobile ? (
         <MobileHeader />
       ) : (
-        <div className={styles.topBar}>
+        <div className={clsx(styles.topBar, siderCollapsed && styles.withCollapsedSider)}>
           <ModelPicker sessionId={null} />
         </div>
       )}

@@ -16,6 +16,13 @@
   box-sizing: border-box;
 }
 
+/* 整栏右移避开折叠按钮组，内边距归零使选择器与会话页同位，底边距让两者垂直居中 */
+.withCollapsedSider {
+  left: var(--sider-collapsed-inset);
+  padding-left: 0;
+  padding-bottom: 8px;
+}
+
 .welcome {
   display: flex;
   flex-direction: column;

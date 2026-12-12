@@ -1,6 +1,8 @@
 :root {
   --message-list-max-width: 840px;
   --message-list-padding-horizontal: 44px;
+  /* 折叠侧边栏后，桌面端顶栏内容距窗口左边缘的距离；按钮组宽 76px、左边距 16px，再留 8px */
+  --sider-collapsed-inset: 100px;
 }
 
 @media (max-width: 1023px) {
