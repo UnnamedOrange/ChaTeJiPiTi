@@ -26,6 +26,15 @@ export const TurnCost = ({ message }: { message: AssistantMessage }) => {
     return null
   }
   const single = billing.requests.length === 1 ? billing.requests[0] : null
+  const toolGroups = (['search', 'fetch'] as const).map((kind) => {
+    const costs = billing.tools.filter((cost) => cost.kind === kind)
+    return {
+      kind,
+      amount: costs.reduce((sum, cost) => sum + cost.amount, 0),
+      count: costs.reduce((sum, cost) => sum + cost.quantity, 0),
+      lastAt: costs.at(-1)?.at,
+    }
+  })
   return (
     <div className={styles.container}>
       <button
@@ -76,108 +85,104 @@ export const TurnCost = ({ message }: { message: AssistantMessage }) => {
           ) : null}
           {billing.titles.length > 0 ? (
             <div className={styles.section}>
-              <div className={styles.list}>
-                {billing.titles.map((cost) => {
-                  const throughput = getCostThroughput(cost)
-                  return (
-                    <div key={cost.requestId} className={styles.entry}>
+              {billing.titles.map((cost) => {
+                const throughput = getCostThroughput(cost)
+                return (
+                  <div key={cost.requestId} className={styles.entry}>
+                    <div className={styles.entryHead}>
+                      <span className={styles.entryTitle}>
+                        {t('costTitle')}
+                        {cost.peak ? <span className={styles.peak}>{t('costPeak')}</span> : null}
+                        <span className={styles.entryTime}>
+                          {formatCostTime(cost.at, locale)}
+                        </span>
+                      </span>
+                      <span className={styles.amount}>{formatCost(cost.amount)}</span>
+                    </div>
+                    <div className={styles.hint}>
+                      {t('costInput')} {formatTokens(cost.usage.input_tokens)} · {t('costCache')}{' '}
+                      {formatTokens(
+                        cost.usage.cache_read_input_tokens +
+                          cost.usage.cache_creation_input_tokens
+                      )}{' '}
+                      · {t('costOutput')} {formatTokens(cost.usage.output_tokens)}
+                      {throughput !== null ? ` · ${formatThroughput(throughput)}` : ''}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          ) : null}
+          {billing.tools.length > 0
+            ? toolGroups.map(({ kind, amount, count, lastAt }) =>
+                lastAt === undefined ? null : (
+                  <div key={kind} className={styles.section}>
+                    <div className={styles.entry}>
                       <div className={styles.entryHead}>
                         <span className={styles.entryTitle}>
-                          {t('costTitle')}
-                          {cost.peak ? <span className={styles.peak}>{t('costPeak')}</span> : null}
+                          {t(kind === 'search' ? 'costToolSearch' : 'costToolFetch')}
                           <span className={styles.entryTime}>
-                            {formatCostTime(cost.at, locale)}
+                            {formatCostTime(lastAt, locale)}
                           </span>
                         </span>
-                        <span className={styles.amount}>{formatCost(cost.amount)}</span>
+                        <span className={styles.amount}>{formatCost(amount)}</span>
                       </div>
                       <div className={styles.hint}>
-                        {t('costInput')} {formatTokens(cost.usage.input_tokens)} · {t('costCache')}{' '}
-                        {formatTokens(
-                          cost.usage.cache_read_input_tokens +
-                            cost.usage.cache_creation_input_tokens
-                        )}{' '}
-                        · {t('costOutput')} {formatTokens(cost.usage.output_tokens)}
-                        {throughput !== null ? ` · ${formatThroughput(throughput)}` : ''}
+                        {t('costToolRequests', { count })}
                       </div>
                     </div>
-                  )
-                })}
-              </div>
-            </div>
-          ) : null}
-          {billing.tools.length > 0 ? (
-            <div className={styles.section}>
-              <div className={styles.list}>
-                {billing.tools.map((cost) => (
-                  <div key={cost.requestId} className={styles.entry}>
-                    <div className={styles.entryHead}>
-                      <span className={styles.entryTitle}>
-                        {t(cost.kind === 'search' ? 'costToolSearch' : 'costToolFetch')}
-                        <span className={styles.entryTime}>{formatCostTime(cost.at, locale)}</span>
-                      </span>
-                      <span className={styles.amount}>{formatCost(cost.amount)}</span>
-                    </div>
-                    <div className={styles.hint}>
-                      {t('costToolRequests', { count: cost.quantity })}
-                    </div>
                   </div>
-                ))}
-              </div>
-            </div>
-          ) : null}
+                )
+              )
+            : null}
           {billing.speech.length > 0 ? (
             <div className={styles.section}>
-              <div className={styles.list}>
-                {billing.speech.map((cost) => (
-                  <div key={cost.requestId} className={styles.entry}>
-                    <div className={styles.entryHead}>
-                      <span className={styles.entryTitle}>
-                        {t(cost.kind === 'tts' ? 'costSpeechOutput' : 'costSpeechInput')}
-                        <span className={styles.entryTime}>{formatCostTime(cost.at, locale)}</span>
-                      </span>
-                      <span className={styles.amount}>{formatCost(cost.amount)}</span>
-                    </div>
-                    <div className={styles.hint}>
-                      {t(cost.unit === 'character' ? 'costSpeechCharacters' : 'costSpeechSeconds', {
-                        count: cost.quantity,
-                      })}
-                    </div>
+              {billing.speech.map((cost) => (
+                <div key={cost.requestId} className={styles.entry}>
+                  <div className={styles.entryHead}>
+                    <span className={styles.entryTitle}>
+                      {t(cost.kind === 'tts' ? 'costSpeechOutput' : 'costSpeechInput')}
+                      <span className={styles.entryTime}>{formatCostTime(cost.at, locale)}</span>
+                    </span>
+                    <span className={styles.amount}>{formatCost(cost.amount)}</span>
                   </div>
-                ))}
-              </div>
+                  <div className={styles.hint}>
+                    {t(cost.unit === 'character' ? 'costSpeechCharacters' : 'costSpeechSeconds', {
+                      count: cost.quantity,
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
           ) : null}
           {billing.requests.length > 1 ? (
             <div className={styles.section}>
-              <div className={styles.list}>
-                {billing.requests.map((cost, index) => {
-                  const throughput = getCostThroughput(cost)
-                  return (
-                    <div key={cost.requestId} className={styles.entry}>
-                      <div className={styles.entryHead}>
-                        <span className={styles.entryTitle}>
-                          {t('costRequest', { index: index + 1 })}
-                          {cost.peak ? <span className={styles.peak}>{t('costPeak')}</span> : null}
-                          <span className={styles.entryTime}>
-                            {formatCostTime(cost.at, locale)}
-                          </span>
+              {billing.requests.map((cost, index) => {
+                const throughput = getCostThroughput(cost)
+                return (
+                  <div key={cost.requestId} className={styles.entry}>
+                    <div className={styles.entryHead}>
+                      <span className={styles.entryTitle}>
+                        {t('costRequest', { index: index + 1 })}
+                        {cost.peak ? <span className={styles.peak}>{t('costPeak')}</span> : null}
+                        <span className={styles.entryTime}>
+                          {formatCostTime(cost.at, locale)}
                         </span>
-                        <span className={styles.amount}>{formatCost(cost.amount)}</span>
-                      </div>
-                      <div className={styles.hint}>
-                        {t('costInput')} {formatTokens(cost.usage.input_tokens)} · {t('costCache')}{' '}
-                        {formatTokens(
-                          cost.usage.cache_read_input_tokens +
-                            cost.usage.cache_creation_input_tokens
-                        )}{' '}
-                        · {t('costOutput')} {formatTokens(cost.usage.output_tokens)}
-                        {throughput !== null ? ` · ${formatThroughput(throughput)}` : ''}
-                      </div>
+                      </span>
+                      <span className={styles.amount}>{formatCost(cost.amount)}</span>
                     </div>
-                  )
-                })}
-              </div>
+                    <div className={styles.hint}>
+                      {t('costInput')} {formatTokens(cost.usage.input_tokens)} · {t('costCache')}{' '}
+                      {formatTokens(
+                        cost.usage.cache_read_input_tokens +
+                          cost.usage.cache_creation_input_tokens
+                      )}{' '}
+                      · {t('costOutput')} {formatTokens(cost.usage.output_tokens)}
+                      {throughput !== null ? ` · ${formatThroughput(throughput)}` : ''}
+                    </div>
+                  </div>
+                )
+              })}
             </div>
           ) : null}
           <div className={styles.footnote}>{t('costEstimated')}</div>

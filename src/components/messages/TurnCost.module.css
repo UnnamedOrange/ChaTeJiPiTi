@@ -70,6 +70,10 @@
   font-size: 12px;
   line-height: 18px;
   text-align: left;
+  max-height: min(55vh, 400px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--scroll-color) transparent;
 
   [data-ds-dark-theme] & {
     box-shadow:
@@ -108,13 +112,6 @@
   font-size: 11px;
   line-height: 16px;
   color: var(--dsw-alias-label-tertiary);
-}
-
-.list {
-  max-height: 176px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-color: var(--scroll-color) transparent;
 }
 
 .entry {
