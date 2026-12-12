@@ -93,10 +93,12 @@ export const CodeBlock = memo(function CodeBlock({
   code,
   infostring,
   loading = false,
+  closed = false,
 }: {
   code: string
   infostring: string
   loading?: boolean
+  closed?: boolean
 }) {
   const previewLang = infostring.toLowerCase()
   const preview = Object.hasOwn(CODE_BLOCK_PREVIEWS, previewLang)
@@ -161,6 +163,7 @@ export const CodeBlock = memo(function CodeBlock({
         <Preview
           code={code}
           loading={loading}
+          closed={closed}
           expanded={expanded}
           onToggleExpand={toggle}
           onReadyChange={setPreviewReady}

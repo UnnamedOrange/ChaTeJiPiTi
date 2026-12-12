@@ -2,6 +2,7 @@ import type { ComponentType } from 'react'
 import type { TranslationKey } from '../../i18n/index.js'
 import { renderSvg } from '../../services/markdown/svg.js'
 import { copySvgImage } from '../../utils/clipboard.js'
+import { HtmlPreview } from './HtmlPreview.js'
 import { MermaidDiagram } from './MermaidDiagram.js'
 import { SvgDiagram } from './SvgDiagram.js'
 
@@ -13,6 +14,7 @@ export interface CodeBlockPreview {
   component: ComponentType<{
     code: string
     loading: boolean
+    closed?: boolean
     expanded: boolean
     onToggleExpand: () => void
     onReadyChange: (ready: boolean) => void
@@ -38,5 +40,11 @@ export const CODE_BLOCK_PREVIEWS: Record<string, CodeBlockPreview> = {
       const svg = renderSvg(code)
       return svg ? copySvgImage(svg) : Promise.resolve(false)
     },
+  },
+  html: {
+    previewLabel: 'htmlPreview',
+    codeLabel: 'htmlCode',
+    switchLabel: 'htmlSwitchLabel',
+    component: HtmlPreview,
   },
 }

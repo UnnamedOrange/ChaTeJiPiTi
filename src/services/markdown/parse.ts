@@ -21,9 +21,30 @@ declare module 'mdast' {
   interface PhrasingContentMap {
     citation: CitationNode
   }
+
+  interface Code {
+    /** 围栏是否已闭合；流式解析未闭合时为 false */
+    closed?: boolean
+  }
 }
 
 const text = (value: string): Text => ({ type: 'text', value })
+
+/** 判断围栏代码块是否出现闭合标记；流式解析时末行可能尚未生成。 */
+const hasClosingFence = (source: string): boolean => {
+  const lines = source.trimEnd().split(/\r?\n/)
+  if (lines.length < 2) {
+    return false
+  }
+  const opening = lines[0].match(/^[ \t]{0,3}(`{3,}|~{3,})/)
+  const closing = lines[lines.length - 1].match(/^[ \t]{0,3}(`{3,}|~{3,})[ \t]*$/)
+  return (
+    opening !== null &&
+    closing !== null &&
+    closing[1][0] === opening[1][0] &&
+    closing[1].length >= opening[1].length
+  )
+}
 
 /**
  * 解析正文，并把渲染器不单独处理的节点提前换掉，渲染时无需再读原文：
@@ -62,6 +83,9 @@ export function toMdAst(
   const simplify = (node: Nodes): Nodes[] => {
     if ('children' in node) {
       ;(node as Parent).children = node.children.flatMap(simplify) as RootContent[]
+    }
+    if (node.type === 'code') {
+      node.closed = hasClosingFence(raw(node))
     }
     switch (node.type) {
       case 'link':
