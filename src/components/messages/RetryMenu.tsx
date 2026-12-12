@@ -39,8 +39,9 @@ const THINKING_LEVEL_LABELS: Readonly<Record<ThinkingLevel, TranslationKey>> = {
 }
 
 /**
- * 重试菜单：按供应商列出全部模型，当前模型以浅蓝底标出；带思考能力的模型可进入
- * 二级菜单选择思考强度。目录声明支持对话中切换强度的模型，二级菜单整体浅蓝。
+ * 重试菜单：按供应商列出全部模型，该条回答实际使用的模型以浅蓝底标出；带思考能力的
+ * 模型可进入二级菜单选择思考强度，同样标出实际使用的强度。目录声明支持对话中切换
+ * 强度的模型，二级菜单整体浅蓝。高亮只取自回答记录，没有记录或对应模型当前不可选时不标出。
  */
 export const RetryMenu = ({
   sessionId,
@@ -53,8 +54,6 @@ export const RetryMenu = ({
 }) => {
   const t = useTranslate()
   const providers = useSettings((state) => state.providers)
-  const selection = useSettings((state) => state.selection)
-  const thinkingEffort = useSettings((state) => state.thinkingEffort)
   const [open, setOpen] = useState(false)
   const [effortTarget, setEffortTarget] = useState<Choice | null>(null)
   const { anchorRef, floatingRef, position } = useAnchoredPosition<HTMLSpanElement, HTMLDivElement>(
@@ -91,18 +90,15 @@ export const RetryMenu = ({
     [providers]
   )
 
-  const same = useMemo(
+  /** 该条回答实际使用的模型；没有记录或对应模型当前不可选时保持未定义，不回退到当前选择。 */
+  const usedChoice = useMemo(
     () =>
       choices.find(
         (choice) =>
           choice.model.id === message.model &&
           (message.providerId == null || choice.providerId === message.providerId)
-      ) ??
-      choices.find(
-        (choice) =>
-          choice.providerId === selection.providerId && choice.model.id === selection.modelId
       ),
-    [choices, message.model, message.providerId, selection.modelId, selection.providerId]
+    [choices, message.model, message.providerId]
   )
 
   const groups = useMemo(() => {
@@ -131,6 +127,7 @@ export const RetryMenu = ({
     regenerateReply(sessionId, message.id)
   }
 
+  const messageEffort = message.thinkingEffort ?? (message.thinking === true ? 'default' : 'off')
   const effortOptions: { value: ThinkingEffort; label: TranslationKey }[] =
     effortTarget === null
       ? []
@@ -142,8 +139,13 @@ export const RetryMenu = ({
             label: THINKING_LEVEL_LABELS[level],
           })),
         ]
-  const activeEffort =
-    effortTarget === null ? null : normalizeThinkingEffort(effortTarget.model, thinkingEffort)
+  /** 二级菜单对应这条回答实际使用的模型时给出历史强度，否则不标出。 */
+  const usedEffort =
+    effortTarget === null ||
+    effortTarget.model.id !== message.model ||
+    (message.providerId != null && effortTarget.providerId !== message.providerId)
+      ? null
+      : normalizeThinkingEffort(effortTarget.model, messageEffort)
   const allEffortsSelectable = effortTarget?.model.midConvoEffort === true
 
   const messageModel =
@@ -151,13 +153,7 @@ export const RetryMenu = ({
       .filter((provider) => message.providerId == null || provider.id === message.providerId)
       .flatMap((provider) => provider.models)
       .find((model) => model.id === message.model) ?? null
-  const messageModelName =
-    messageModel?.name ??
-    message.model ??
-    same?.model.name ??
-    t('modelPickerModel')
-  const messageEffort =
-    message.thinkingEffort ?? (message.thinking === true ? 'default' : 'off')
+  const messageModelName = messageModel?.name ?? message.model ?? t('modelPickerModel')
   const recordedEffortLabel =
     messageEffort === 'off'
       ? t('usedThinkingOff')
@@ -211,9 +207,9 @@ export const RetryMenu = ({
                     <div className={styles.groupLabel}>{group.name}</div>
                     {group.items.map((choice) => {
                       const current =
-                        same !== undefined &&
-                        choice.providerId === same.providerId &&
-                        choice.model.id === same.model.id
+                        usedChoice !== undefined &&
+                        choice.providerId === usedChoice.providerId &&
+                        choice.model.id === usedChoice.model.id
                       const hasEffortLevels = thinkingLevelsOf(choice.model).length > 0
                       return (
                         <button
@@ -260,7 +256,7 @@ export const RetryMenu = ({
               </div>
               <div className={clsx(styles.list, 'scrollable')}>
                 {effortOptions.map((option) => {
-                  const current = activeEffort === option.value
+                  const current = usedEffort === option.value
                   return (
                     <button
                       key={option.value}
