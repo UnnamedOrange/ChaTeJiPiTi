@@ -49,6 +49,19 @@ export const IconCloseOutline16 = () => (
   </svg>
 )
 
+/** 收起预览：四角向内的括角。 */
+export const IconCollapseOutline16 = () => (
+  <svg width={16} height={16} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path
+      d="M6.5 2.5V6.5H2.5M9.5 2.5V6.5H13.5M6.5 13.5V9.5H2.5M9.5 13.5V9.5H13.5"
+      stroke="currentColor"
+      strokeWidth={1.4}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+)
+
 export const IconCopyOutline16 = () => (
   <svg width={16} height={16} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
     <path
@@ -150,6 +163,19 @@ export const IconEllipsisOutline16 = () => (
     <path
       d="M13.7486 8.00001C13.7486 8.63513 13.2338 9.15001 12.5986 9.15001C11.9635 9.15001 11.4486 8.63513 11.4486 8.00001C11.4486 7.36488 11.9635 6.85001 12.5986 6.85001C13.2338 6.85001 13.7486 7.36488 13.7486 8.00001Z"
       fill="currentColor"
+    />
+  </svg>
+)
+
+/** 展开预览：四角向外的括角。 */
+export const IconExpandOutline16 = () => (
+  <svg width={16} height={16} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path
+      d="M2.5 6.5V2.5H6.5M9.5 2.5H13.5V6.5M13.5 9.5V13.5H9.5M6.5 13.5H2.5V9.5"
+      stroke="currentColor"
+      strokeWidth={1.4}
+      strokeLinecap="round"
+      strokeLinejoin="round"
     />
   </svg>
 )

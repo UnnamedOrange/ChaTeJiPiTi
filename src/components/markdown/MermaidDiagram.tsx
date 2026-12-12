@@ -2,14 +2,21 @@ import { useTranslate } from '../../i18n/index.js'
 import { memo, useEffect, useRef, useState } from 'react'
 import { useTheme } from '../../app/theme.js'
 import { renderMermaid } from '../../services/markdown/mermaid.js'
+import { PreviewExpandButton } from './PreviewExpandButton.js'
 
 /** 流式绘制最新内容、保留上次有效图；回答结束后才显示渲染错误。 */
 export const MermaidDiagram = memo(function MermaidDiagram({
   code,
   loading,
+  expanded,
+  onToggleExpand,
+  onReadyChange,
 }: {
   code: string
   loading: boolean
+  expanded: boolean
+  onToggleExpand: () => void
+  onReadyChange: (ready: boolean) => void
 }) {
   const t = useTranslate()
   const dark = useTheme() === 'dark'
@@ -76,7 +83,13 @@ export const MermaidDiagram = memo(function MermaidDiagram({
     }
   }, [dark, loading, finalCode])
 
-  if (!code.trim() || !result.svg) {
+  // 标题栏只在图形真正渲染出来时提供展开入口。
+  const ready = Boolean(code.trim() && result.svg)
+  useEffect(() => {
+    onReadyChange(ready)
+  }, [ready, onReadyChange])
+
+  if (!ready) {
     return (
       <div className="md-mermaid-status" role="status">
         {!loading && !code.trim()
@@ -88,5 +101,14 @@ export const MermaidDiagram = memo(function MermaidDiagram({
     )
   }
 
-  return <div className="md-mermaid-diagram" dangerouslySetInnerHTML={{ __html: result.svg }} />
+  return (
+    <div
+      className={`md-mermaid-diagram md-preview-surface${expanded ? ' md-preview-expanded' : ''}`}
+    >
+      <div className="md-preview-action">
+        <PreviewExpandButton expanded={expanded} onToggle={onToggleExpand} />
+      </div>
+      <div className="md-preview-content" dangerouslySetInnerHTML={{ __html: result.svg }} />
+    </div>
+  )
 })

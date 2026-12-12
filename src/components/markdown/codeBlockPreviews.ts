@@ -1,0 +1,42 @@
+import type { ComponentType } from 'react'
+import type { TranslationKey } from '../../i18n/index.js'
+import { renderSvg } from '../../services/markdown/svg.js'
+import { copySvgImage } from '../../utils/clipboard.js'
+import { MermaidDiagram } from './MermaidDiagram.js'
+import { SvgDiagram } from './SvgDiagram.js'
+
+/** 代码块预览：页签文案、预览组件，以及可选的图形复制实现。 */
+export interface CodeBlockPreview {
+  previewLabel: TranslationKey
+  codeLabel: TranslationKey
+  switchLabel: TranslationKey
+  component: ComponentType<{
+    code: string
+    loading: boolean
+    expanded: boolean
+    onToggleExpand: () => void
+    onReadyChange: (ready: boolean) => void
+  }>
+  copy?: (code: string) => Promise<boolean>
+}
+
+/** 代码块语言名（小写）→ 预览；未登记的语言只显示代码。 */
+export const CODE_BLOCK_PREVIEWS: Record<string, CodeBlockPreview> = {
+  mermaid: {
+    previewLabel: 'mermaidDiagram',
+    codeLabel: 'mermaidCode',
+    switchLabel: 'mermaidSwitchLabel',
+    component: MermaidDiagram,
+  },
+  svg: {
+    previewLabel: 'svgDiagram',
+    codeLabel: 'svgCode',
+    switchLabel: 'svgSwitchLabel',
+    component: SvgDiagram,
+    // 复制解析出的图形而非源码，解析失败按复制失败处理。
+    copy: (code) => {
+      const svg = renderSvg(code)
+      return svg ? copySvgImage(svg) : Promise.resolve(false)
+    },
+  },
+}

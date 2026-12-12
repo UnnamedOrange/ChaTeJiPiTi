@@ -87,6 +87,8 @@ export const zh = {
   svgLoading: '图表生成中...',
   svgRenderFail: '渲染失败',
   svgSwitchLabel: 'SVG 图表与代码切换',
+  fullscreenEnter: '全屏',
+  fullscreenExit: '退出全屏',
   toolSearchIntro: '搜索',
   messageSearching: '搜索中...',
   imageSearching: '图像搜索中...',

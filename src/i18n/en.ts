@@ -93,6 +93,8 @@ export const en = {
   svgLoading: 'Rendering diagram...',
   svgRenderFail: 'SVG rendering failed.',
   svgSwitchLabel: 'Toggle between SVG diagram and code',
+  fullscreenEnter: 'Full screen',
+  fullscreenExit: 'Exit full screen',
   toolSearchIntro: 'Searching for',
   messageSearching: 'Searching...',
   imageSearching: 'Searching by image...',

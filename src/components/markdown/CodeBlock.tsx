@@ -6,84 +6,89 @@ import {
   isHighlightLoaded,
   loadHighlight,
 } from '../../services/markdown/highlight.js'
-import { renderSvg } from '../../services/markdown/svg.js'
 import { IconCheckOutline16, IconCopyOutline16 } from '../base/icons.js'
 import { showToast } from '../base/toastState.js'
-import { copySvgImage, copyText } from '../../utils/clipboard.js'
-import { MermaidDiagram } from './MermaidDiagram.js'
-import { SvgDiagram } from './SvgDiagram.js'
+import { copyText } from '../../utils/clipboard.js'
+import { CODE_BLOCK_PREVIEWS, type CodeBlockPreview } from './codeBlockPreviews.js'
+import { PreviewExpandButton } from './PreviewExpandButton.js'
+import { usePreviewExpanded } from './usePreviewExpanded.js'
 import styles from './CodeBlock.module.css'
 
-/** 代码块标题栏：左侧语言名，右侧复制 */
+/** 代码块标题栏：左侧预览切换或语言名，右侧展开预览与复制 */
 const CodeInfoRow = ({
   code,
   infostring,
-  showDiagram,
-  isSvg,
-  onToggleDiagram,
+  preview,
+  showPreview,
+  onTogglePreview,
+  canExpand,
+  expanded,
+  onToggleExpand,
 }: {
   code: string
   infostring: string
-  showDiagram: boolean
-  isSvg: boolean
-  onToggleDiagram?: () => void
+  preview?: CodeBlockPreview
+  showPreview: boolean
+  onTogglePreview: () => void
+  canExpand: boolean
+  expanded: boolean
+  onToggleExpand: () => void
 }) => {
   const t = useTranslate()
   const [copied, setCopied] = useState(false)
   return (
     <div className={styles.container}>
-      {onToggleDiagram ? (
-        <div
-          className="md-code-block-switch"
-          aria-label={t(isSvg ? 'svgSwitchLabel' : 'mermaidSwitchLabel')}
-        >
+      {preview ? (
+        <div className="md-code-block-switch" aria-label={t(preview.switchLabel)}>
           <button
             type="button"
             className={styles.button}
-            aria-pressed={showDiagram}
-            onClick={() => !showDiagram && onToggleDiagram()}
+            aria-pressed={showPreview}
+            onClick={() => !showPreview && onTogglePreview()}
           >
-            {t(isSvg ? 'svgDiagram' : 'mermaidDiagram')}
+            {t(preview.previewLabel)}
           </button>
           <button
             type="button"
             className={styles.button}
-            aria-pressed={!showDiagram}
-            onClick={() => showDiagram && onToggleDiagram()}
+            aria-pressed={!showPreview}
+            onClick={() => showPreview && onTogglePreview()}
           >
-            {t(isSvg ? 'svgCode' : 'mermaidCode')}
+            {t(preview.codeLabel)}
           </button>
         </div>
       ) : (
         <span className={styles.name}>{infostring}</span>
       )}
-      <button
-        type="button"
-        className={styles.button}
-        onClick={async () => {
-          let copied: boolean
-          if (isSvg && showDiagram) {
-            const svg = renderSvg(code)
-            copied = svg ? await copySvgImage(svg) : false
-          } else {
-            copied = await copyText(code)
-          }
-          if (!copied) {
-            showToast({ key: 'copyFailed' })
-            return
-          }
-          setCopied(true)
-          setTimeout(() => setCopied(false), 1500)
-        }}
-      >
-        {copied ? <IconCheckOutline16 /> : <IconCopyOutline16 />}
-        <span>{t(copied ? 'copied' : 'copy')}</span>
-      </button>
+      <div className={styles.actions}>
+        {canExpand && <PreviewExpandButton expanded={expanded} onToggle={onToggleExpand} />}
+        <button
+          type="button"
+          className={styles.button}
+          onClick={async () => {
+            let copied: boolean
+            if (preview && showPreview && preview.copy) {
+              copied = await preview.copy(code)
+            } else {
+              copied = await copyText(code)
+            }
+            if (!copied) {
+              showToast({ key: 'copyFailed' })
+              return
+            }
+            setCopied(true)
+            setTimeout(() => setCopied(false), 1500)
+          }}
+        >
+          {copied ? <IconCheckOutline16 /> : <IconCopyOutline16 />}
+          <span>{t(copied ? 'copied' : 'copy')}</span>
+        </button>
+      </div>
     </div>
   )
 }
 
-/** 代码块：语言包按需加载，不支持或尚未加载的语言按纯文本显示 */
+/** 代码块：语言包按需加载；登记了预览的语言可在预览与代码间切换，其余按纯文本显示 */
 export const CodeBlock = memo(function CodeBlock({
   code,
   infostring,
@@ -93,9 +98,14 @@ export const CodeBlock = memo(function CodeBlock({
   infostring: string
   loading?: boolean
 }) {
-  const isMermaid = infostring.toLowerCase() === 'mermaid'
-  const isSvg = infostring.toLowerCase() === 'svg'
-  const [showDiagram, setShowDiagram] = useState(true)
+  const previewLang = infostring.toLowerCase()
+  const preview = Object.hasOwn(CODE_BLOCK_PREVIEWS, previewLang)
+    ? CODE_BLOCK_PREVIEWS[previewLang]
+    : undefined
+  const [showPreview, setShowPreview] = useState(true)
+  const { expanded, toggle, collapse } = usePreviewExpanded()
+  // 预览真正可展开后才显示标题栏入口；空内容、流式与构建失败由预览组件上报。
+  const [previewReady, setPreviewReady] = useState(false)
   // 语言包注册在全局 Prism 上，每次渲染直接判断；加载完成后触发一次重渲染
   const rerender = useReducer((n: number) => n + 1, 0)[1]
   const lang = getHighlightLang(infostring)
@@ -118,21 +128,43 @@ export const CodeBlock = memo(function CodeBlock({
     const name = lang !== null && loaded ? lang : 'plaintext'
     return Prism.highlight(code, Prism.languages[name], name)
   }, [code, lang, loaded])
+  const canExpand = Boolean(preview && showPreview && previewReady)
+  useEffect(() => {
+    // 预览在展开期间变为不可用（例如内容被替换或渲染失败）时自动收起。
+    if (expanded && !canExpand) {
+      collapse()
+    }
+  }, [canExpand, collapse, expanded])
+  const Preview = preview?.component
   return (
     <div className="md-code-block">
       <div className="md-code-block-banner">
         <CodeInfoRow
           code={code}
           infostring={infostring}
-          showDiagram={showDiagram}
-          isSvg={isSvg}
-          onToggleDiagram={isMermaid || isSvg ? () => setShowDiagram((show) => !show) : undefined}
+          preview={preview}
+          showPreview={showPreview}
+          onTogglePreview={() => {
+            if (showPreview) {
+              // 切到代码页签时收起，避免切回预览时意外再次展开。
+              collapse()
+            }
+            setPreviewReady(false)
+            setShowPreview((show) => !show)
+          }}
+          canExpand={canExpand}
+          expanded={expanded}
+          onToggleExpand={toggle}
         />
       </div>
-      {isMermaid && showDiagram ? (
-        <MermaidDiagram code={code} loading={loading} />
-      ) : isSvg && showDiagram ? (
-        <SvgDiagram code={code} loading={loading} />
+      {Preview && showPreview ? (
+        <Preview
+          code={code}
+          loading={loading}
+          expanded={expanded}
+          onToggleExpand={toggle}
+          onReadyChange={setPreviewReady}
+        />
       ) : (
         <pre dangerouslySetInnerHTML={{ __html: renderedHtml }}></pre>
       )}
