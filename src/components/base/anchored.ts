@@ -97,6 +97,7 @@ export const useAnchoredPosition = <T extends HTMLElement, F extends HTMLElement
 ) => {
   const anchorRef = useRef<T | null>(null) as MutableRefObject<T | null>
   const floatingRef = useRef<F | null>(null) as MutableRefObject<F | null>
+  const anchorRectRef = useRef<DOMRect | null>(null)
   const [position, setPosition] = useState<AnchoredPosition | null>(null)
 
   /** 位置没有实际变化时不更新状态，避免重新测量引起多余渲染 */
@@ -128,7 +129,17 @@ export const useAnchoredPosition = <T extends HTMLElement, F extends HTMLElement
     if (!anchor || !floating) {
       return
     }
-    const rect = anchor.getBoundingClientRect()
+    /*
+     * 桌面端悬停才显示的触发元素在指针移开后会被隐藏，此时 getBoundingClientRect
+     * 返回空矩形，照此定位会把打开的浮层甩到视口左上角。沿用上一次测得的矩形，
+     * 让浮层停在原处。
+     */
+    const measured = anchor.getBoundingClientRect()
+    const rect = measured.width || measured.height ? measured : anchorRectRef.current
+    if (!rect) {
+      return
+    }
+    anchorRectRef.current = rect
     const spaceAbove = rect.top - offset - VIEWPORT_PADDING
     const spaceBelow = window.innerHeight - rect.bottom - offset - VIEWPORT_PADDING
 
@@ -155,7 +166,18 @@ export const useAnchoredPosition = <T extends HTMLElement, F extends HTMLElement
       left: alignLeft(rect, width, align, alignOffset),
       maxHeight: height,
     })
-  }, [align, alignOffset, applyPosition, floatingRef, getAnchor, maxHeight, minSpace, offset, side])
+  }, [
+    align,
+    alignOffset,
+    anchorRectRef,
+    applyPosition,
+    floatingRef,
+    getAnchor,
+    maxHeight,
+    minSpace,
+    offset,
+    side,
+  ])
 
   // 打开时与内容变化时同步测量，必须在绘制前完成
   useLayoutEffect(() => {

@@ -29,6 +29,10 @@ export const CHANGELOG: readonly ChangelogRelease[] = [
         zh: '**增加更新日志**：就是你现在看到的这个窗口。',
         en: '**Changelog**: This is the window you are seeing right now.',
       },
+      {
+        zh: '**修复菜单乱飞**：鼠标移出触发按钮后，对话操作菜单不再跳到屏幕角落。',
+        en: '**Fixed menu jumping**: Chat action menus no longer jump to the corner of the screen after the pointer leaves the trigger.',
+      },
     ],
   },
 ]
