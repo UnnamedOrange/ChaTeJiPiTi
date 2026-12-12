@@ -95,6 +95,7 @@ export const zh = {
   htmlUnclosed: 'HTML 未完成',
   htmlSwitchLabel: 'HTML 预览与代码切换',
   htmlFrameTitle: 'HTML 预览',
+  previewRefresh: '刷新',
   fullscreenEnter: '全屏',
   fullscreenExit: '退出全屏',
   toolSearchIntro: '搜索',

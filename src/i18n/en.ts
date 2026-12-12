@@ -101,6 +101,7 @@ export const en = {
   htmlUnclosed: 'HTML is incomplete.',
   htmlSwitchLabel: 'Toggle between HTML preview and code',
   htmlFrameTitle: 'HTML preview',
+  previewRefresh: 'Refresh',
   fullscreenEnter: 'Full screen',
   fullscreenExit: 'Exit full screen',
   toolSearchIntro: 'Searching for',

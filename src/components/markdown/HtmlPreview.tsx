@@ -1,5 +1,5 @@
 import { useTranslate } from '../../i18n/index.js'
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTheme } from '../../app/theme.js'
 import {
   HTML_PREVIEW_ALLOW,
@@ -8,6 +8,7 @@ import {
   renderHtml,
 } from '../../services/markdown/html.js'
 import { PreviewExpandButton } from './PreviewExpandButton.js'
+import { PreviewRefreshButton } from './PreviewRefreshButton.js'
 
 const MIN_HEIGHT = 160
 const MAX_HEIGHT = 560
@@ -25,6 +26,7 @@ export const HtmlPreview = memo(function HtmlPreview({
   expanded,
   onToggleExpand,
   onReadyChange,
+  onRefreshReady,
 }: {
   code: string
   loading: boolean
@@ -32,6 +34,7 @@ export const HtmlPreview = memo(function HtmlPreview({
   expanded: boolean
   onToggleExpand: () => void
   onReadyChange: (ready: boolean) => void
+  onRefreshReady?: (refresh: (() => void) | null) => void
 }) {
   const t = useTranslate()
   const dark = useTheme() === 'dark'
@@ -39,6 +42,15 @@ export const HtmlPreview = memo(function HtmlPreview({
   const [reloadToken, setReloadToken] = useState(0)
   const iframeRef = useRef<HTMLIFrameElement>(null)
   const loadedDocRef = useRef<string | null>(null)
+  /** 重新加载预览：先清掉加载标记，避免重挂后的首次加载被误判为页面自行导航而再次重挂。 */
+  const refresh = useCallback(() => {
+    loadedDocRef.current = null
+    setReloadToken((token) => token + 1)
+  }, [])
+  useEffect(() => {
+    onRefreshReady?.(refresh)
+    return () => onRefreshReady?.(null)
+  }, [onRefreshReady, refresh])
   // 只有闭合的代码块才解析和挂载 iframe；流式阶段的新片段不会触发执行。
   const srcDoc = useMemo(() => (closed ? renderHtml(code, dark) : null), [closed, code, dark])
   const handleLoad = () => {
@@ -139,6 +151,7 @@ export const HtmlPreview = memo(function HtmlPreview({
   return (
     <div className={`md-html-preview md-preview-surface${expanded ? ' md-preview-expanded' : ''}`}>
       <div className="md-preview-action">
+        <PreviewRefreshButton onRefresh={refresh} />
         <PreviewExpandButton expanded={expanded} onToggle={onToggleExpand} />
       </div>
       <iframe

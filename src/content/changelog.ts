@@ -26,8 +26,8 @@ export const CHANGELOG: readonly ChangelogRelease[] = [
         en: '**Switch web search when retrying**: If the answer used web search, the menu offers “Retry without web search”; otherwise it offers “Retry with web search”. The search switch below the message box updates to match.',
       },
       {
-        zh: '**新增交互式 HTML 预览**：HTML 代码块生成完毕后会自动显示预览，可以在预览和代码之间切换；展开后铺满页面，右上角只保留退出按钮。',
-        en: '**Interactive HTML previews**: HTML code blocks show a preview automatically once they finish generating, with preview and code tabs; expanding fills the page and leaves only the exit button in the top-right corner.',
+        zh: '**新增交互式 HTML 预览**：回答中的 HTML 代码块会直接渲染成可以点击、输入和播放动画的网页。',
+        en: '**New interactive HTML preview**: HTML code blocks in answers now render as live web pages with working buttons, inputs, and animations.',
       },
       {
         zh: '**图表支持页面内展开**：SVG 和 Mermaid 图表可以从代码块标题栏展开，按 Esc 或点击右上角按钮收起。',

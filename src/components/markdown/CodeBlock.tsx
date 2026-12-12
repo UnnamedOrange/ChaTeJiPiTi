@@ -1,5 +1,5 @@
 import { useTranslate } from '../../i18n/index.js'
-import { memo, useEffect, useMemo, useReducer, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import Prism from 'prismjs'
 import {
   getHighlightLang,
@@ -11,6 +11,7 @@ import { showToast } from '../base/toastState.js'
 import { copyText } from '../../utils/clipboard.js'
 import { CODE_BLOCK_PREVIEWS, type CodeBlockPreview } from './codeBlockPreviews.js'
 import { PreviewExpandButton } from './PreviewExpandButton.js'
+import { PreviewRefreshButton } from './PreviewRefreshButton.js'
 import { usePreviewExpanded } from './usePreviewExpanded.js'
 import styles from './CodeBlock.module.css'
 
@@ -21,6 +22,8 @@ const CodeInfoRow = ({
   preview,
   showPreview,
   onTogglePreview,
+  canRefresh,
+  onRefresh,
   canExpand,
   expanded,
   onToggleExpand,
@@ -30,6 +33,8 @@ const CodeInfoRow = ({
   preview?: CodeBlockPreview
   showPreview: boolean
   onTogglePreview: () => void
+  canRefresh: boolean
+  onRefresh: () => void
   canExpand: boolean
   expanded: boolean
   onToggleExpand: () => void
@@ -61,6 +66,7 @@ const CodeInfoRow = ({
         <span className={styles.name}>{infostring}</span>
       )}
       <div className={styles.actions}>
+        {canRefresh && <PreviewRefreshButton onRefresh={onRefresh} />}
         {canExpand && <PreviewExpandButton expanded={expanded} onToggle={onToggleExpand} />}
         <button
           type="button"
@@ -108,6 +114,11 @@ export const CodeBlock = memo(function CodeBlock({
   const { expanded, toggle, collapse } = usePreviewExpanded()
   // 预览真正可展开后才显示标题栏入口；空内容、流式与构建失败由预览组件上报。
   const [previewReady, setPreviewReady] = useState(false)
+  /** 预览组件挂载后登记的刷新方法，标题栏按钮据此重新加载预览。 */
+  const previewRefresh = useRef<(() => void) | null>(null)
+  const handleRefreshReady = useCallback((refresh: (() => void) | null) => {
+    previewRefresh.current = refresh
+  }, [])
   // 语言包注册在全局 Prism 上，每次渲染直接判断；加载完成后触发一次重渲染
   const rerender = useReducer((n: number) => n + 1, 0)[1]
   const lang = getHighlightLang(infostring)
@@ -131,6 +142,7 @@ export const CodeBlock = memo(function CodeBlock({
     return Prism.highlight(code, Prism.languages[name], name)
   }, [code, lang, loaded])
   const canExpand = Boolean(preview && showPreview && previewReady)
+  const canRefresh = Boolean(canExpand && preview?.refreshable)
   useEffect(() => {
     // 预览在展开期间变为不可用（例如内容被替换或渲染失败）时自动收起。
     if (expanded && !canExpand) {
@@ -154,6 +166,8 @@ export const CodeBlock = memo(function CodeBlock({
             setPreviewReady(false)
             setShowPreview((show) => !show)
           }}
+          canRefresh={canRefresh}
+          onRefresh={() => previewRefresh.current?.()}
           canExpand={canExpand}
           expanded={expanded}
           onToggleExpand={toggle}
@@ -167,6 +181,7 @@ export const CodeBlock = memo(function CodeBlock({
           expanded={expanded}
           onToggleExpand={toggle}
           onReadyChange={setPreviewReady}
+          onRefreshReady={handleRefreshReady}
         />
       ) : (
         <pre dangerouslySetInnerHTML={{ __html: renderedHtml }}></pre>

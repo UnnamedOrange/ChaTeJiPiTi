@@ -11,6 +11,8 @@ export interface CodeBlockPreview {
   previewLabel: TranslationKey
   codeLabel: TranslationKey
   switchLabel: TranslationKey
+  /** 预览支持重新加载时，在标题栏和展开层显示刷新入口。 */
+  refreshable?: boolean
   component: ComponentType<{
     code: string
     loading: boolean
@@ -18,6 +20,7 @@ export interface CodeBlockPreview {
     expanded: boolean
     onToggleExpand: () => void
     onReadyChange: (ready: boolean) => void
+    onRefreshReady?: (refresh: (() => void) | null) => void
   }>
   copy?: (code: string) => Promise<boolean>
 }
@@ -46,5 +49,6 @@ export const CODE_BLOCK_PREVIEWS: Record<string, CodeBlockPreview> = {
     codeLabel: 'htmlCode',
     switchLabel: 'htmlSwitchLabel',
     component: HtmlPreview,
+    refreshable: true,
   },
 }

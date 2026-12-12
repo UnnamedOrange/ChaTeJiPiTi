@@ -516,7 +516,7 @@
   }
 }
 
-/* 收起入口只在展开后的浮层右上角出现；槽位保持挂载，不改变预览内容的 DOM 结构。 */
+/* 刷新与收起入口只在展开后的浮层右上角出现；槽位保持挂载，不改变预览内容的 DOM 结构。 */
 .md-preview-action {
   display: none;
 }
@@ -526,7 +526,9 @@
   top: 8px;
   right: 8px;
   z-index: 2;
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 
 /* 浮层内的退出按钮压在预览内容上，保留底色避免与页面内容混在一起。 */
