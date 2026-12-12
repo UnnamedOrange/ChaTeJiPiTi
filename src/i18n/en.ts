@@ -338,6 +338,7 @@ export const en = {
   costPeak: 'Peak',
   costEstimated: 'Estimated from provider catalog prices; actual billing may differ',
   costRequest: 'Request {index}',
+  costTitle: 'Title generation',
   costSpeechInput: 'Speech input',
   costSpeechOutput: 'Speech output',
   costSpeechCharacters: '{count} billed characters',

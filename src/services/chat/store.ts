@@ -3,10 +3,16 @@ import { getAbortReason, throwIfAborted } from '../../utils/abort.js'
 import { formatSessionTitle } from '../../utils/format.js'
 import { createId } from '../../utils/id.js'
 import { toImagePayload, type ImagePayload } from '../../utils/imagePayload.js'
-import { ApiError, completeOpenAIMessage, streamAnthropicMessage, streamOpenAIMessage } from '../api/client.js'
+import {
+  ApiError,
+  completeOpenAIMessage,
+  streamAnthropicMessage,
+  streamOpenAIMessage,
+} from '../api/client.js'
 import type {
   AnthropicMessageRequest,
   MessageStreamEvent,
+  MessageUsage,
   OpenAIToolCall,
 } from '../api/types.js'
 import { extractFileIds, getFileErrorCode, isRetryableApiError } from '../api/errors.js'
@@ -68,7 +74,6 @@ import {
   applyEvent,
   canContinueReply,
   getContextRounds,
-  getReplyText,
   settleReply,
   toContinuationPrefix,
   toOpenAIMessages,
@@ -151,8 +156,10 @@ const titleRequests = new Set<AbortController>()
 /** 每个会话最多补一次通用标题，避免失败后每次回复都重复计费。 */
 const titleAttempts = new Set<string>()
 const TITLE_PROMPT =
-  '你负责为对话生成简短标题。只输出标题本身，不要解释，不要引号，不要句号，最多 16 个汉字或 8 个英文单词。'
+  '使用四到五个字直接返回这句话的简要主题，不要解释、不要标点、不要语气词、不要多余文本，不要加粗，如果没有主题，请直接返回“闲聊”'
 const TITLE_MAX_TOKENS = 128
+/** 标题只按首条用户消息生成，取开头一段就够；这是标题请求的全部输入。 */
+const TITLE_INPUT_CHARS = 1000
 
 const isPlaceholderTitle = (session: Session): boolean => {
   const timestamp = formatSessionTitle(session.createdAt)
@@ -167,20 +174,66 @@ const sanitizeTitle = (value: string): string =>
     .trim()
     .slice(0, 40)
 
-/** 通用模型没有服务端标题字段，用同一模型发一次非流式短请求。 */
+/** 标题请求的用量快照；主回答仍在流式时先暂存，等本轮收尾再并入回复。 */
+type TitleCost = {
+  replyId: string
+  requestId: string
+  at: number
+  durationMs: number
+  usage: MessageUsage
+}
+
+const pendingTitleCosts = new Map<string, TitleCost[]>()
+/** 会话级标题请求；手动重命名时中止，避免覆盖用户输入的名称。 */
+const titleControllers = new Map<string, AbortController>()
+
+/** 把标题请求的费用并入本轮回复；流式刷新会整体覆盖回复，因此只在流结束后调用。 */
+const attachTitleCost = (sessionId: string, model: ProviderModel, cost: TitleCost) => {
+  const currentReply = getSession(sessionId)?.messages.find(
+    (message) => message.id === cost.replyId && message.role === 'assistant'
+  )
+  if (currentReply?.role !== 'assistant') {
+    return
+  }
+  updateReply(
+    sessionId,
+    // 标题请求只计费，不参与回答的吞吐量；用量必须取标题请求自己的结果。
+    withReplyCost(
+      currentReply,
+      model.cost ?? null,
+      cost.requestId,
+      cost.at,
+      cost.durationMs,
+      undefined,
+      { usage: cost.usage, title: true }
+    )
+  )
+  persist(sessionId)
+  const updated = getSession(sessionId)
+  if (updated) {
+    updateSessionUsage(updated)
+  }
+}
+
+/**
+ * 通用模型没有服务端标题字段，改用首条用户消息并行发起一次非流式短请求。
+ * 输入只有用户输入本身，不等待也不参考回答；请求先于正式对话请求发出，标题结果先落库。
+ */
 const generateSessionTitle = async (
   sessionId: string,
-  reply: AssistantMessage,
+  replyId: string,
   question: UserMessage,
   provider: Provider,
   model: ProviderModel
 ) => {
+  const text = question.content.trim()
   const session = getSession(sessionId)
-  if (!session || !isPlaceholderTitle(session) || titleAttempts.has(sessionId)) {
+  if (!text || !session || !isPlaceholderTitle(session) || titleAttempts.has(sessionId)) {
     return
   }
   titleAttempts.add(sessionId)
   const controller = new AbortController()
+  titleControllers.set(sessionId, controller)
   const timeout = setTimeout(() => controller.abort(), 30_000)
   const startedAt = Date.now()
   // 标题只需要一句话，显式关闭思考，避免推理 token 计入输出并挤占标题额度。
@@ -193,52 +246,41 @@ const generateSessionTitle = async (
         model: model.id,
         messages: [
           { role: 'system', content: TITLE_PROMPT },
-          {
-            role: 'user',
-            content: `用户：${question.content.slice(0, 1200) || '（无文本）'}\n\n助手：${getReplyText(reply).slice(0, 2000)}`,
-          },
+          { role: 'user', content: text.slice(0, TITLE_INPUT_CHARS) },
         ],
         max_tokens: TITLE_MAX_TOKENS,
-        ...(titleReasoningEffort === undefined
-          ? {}
-          : { reasoning_effort: titleReasoningEffort }),
+        ...(titleReasoningEffort === undefined ? {} : { reasoning_effort: titleReasoningEffort }),
       },
       controller.signal
     )
     const title = sanitizeTitle(result.content)
     const current = getSession(sessionId)
-    if (title && current && isPlaceholderTitle(current)) {
+    if (!controller.signal.aborted && title && current && isPlaceholderTitle(current)) {
       updateSession(sessionId, (value) => ({ ...value, title }))
+      persist(sessionId)
     }
     if (result.usage) {
-      const currentReply = getSession(sessionId)?.messages.find(
-        (message) => message.id === reply.id && message.role === 'assistant'
-      )
-      if (currentReply && currentReply.role === 'assistant') {
-        updateReply(
-          sessionId,
-          // 标题请求只计费，不参与回答的吞吐量；用量必须取标题请求自己的结果。
-          withReplyCost(
-            currentReply,
-            model.cost ?? null,
-            result.id,
-            startedAt,
-            Date.now() - startedAt,
-            undefined,
-            { usage: result.usage, title: true }
-          )
-        )
+      const cost: TitleCost = {
+        replyId,
+        requestId: result.id,
+        at: startedAt,
+        durationMs: Date.now() - startedAt,
+        usage: result.usage,
       }
-    }
-    persist(sessionId)
-    const updated = getSession(sessionId)
-    if (updated) {
-      updateSessionUsage(updated)
+      // 主回答还在流式刷新时先暂存，等本轮收尾统一并入，避免被整体覆盖。
+      if (get().streaming[sessionId]) {
+        pendingTitleCosts.set(sessionId, [...(pendingTitleCosts.get(sessionId) ?? []), cost])
+      } else {
+        attachTitleCost(sessionId, model, cost)
+      }
     }
   } catch {
     // 标题只是增强信息，失败不影响主回答
   } finally {
     clearTimeout(timeout)
+    if (titleControllers.get(sessionId) === controller) {
+      titleControllers.delete(sessionId)
+    }
   }
 }
 
@@ -363,11 +405,7 @@ const updateReply = (sessionId: string, reply: AssistantMessage) =>
   }))
 
 /** 语音输出费用直接记到被朗读的回答上；同一请求只记一次。 */
-export const recordMessageSpeechCost = (
-  sessionId: string,
-  messageId: string,
-  cost: SpeechCost
-) => {
+export const recordMessageSpeechCost = (sessionId: string, messageId: string, cost: SpeechCost) => {
   const session = getSession(sessionId)
   const message = session?.messages.find((item) => item.id === messageId)
   if (
@@ -482,8 +520,7 @@ const restoreSessionSettings = (session: Session) => {
   const settings = getSessionSettings(session)
   const current = useSettings.getState()
   if (settings) {
-    const thinkingEffort =
-      settings.thinkingEffort ?? (settings.thinking ? 'default' : 'off')
+    const thinkingEffort = settings.thinkingEffort ?? (settings.thinking ? 'default' : 'off')
     if (current.thinkingEffort !== thinkingEffort) {
       setThinkingEffort(thinkingEffort)
     }
@@ -765,6 +802,8 @@ export const replaceHistory = async (write: () => Promise<void>): Promise<number
     clearAllDrafts()
     resetSessionModels()
     titleAttempts.clear()
+    titleControllers.forEach((controller) => controller.abort())
+    titleControllers.clear()
     set({
       ready: true,
       initError: false,
@@ -820,6 +859,11 @@ export const renameSession = (id: string, title: string) => {
   if (controller) {
     titleRequests.delete(controller)
   }
+  const titleController = titleControllers.get(id)
+  if (titleController) {
+    titleController.abort()
+    titleControllers.delete(id)
+  }
   if (getSession(id)) {
     updateSession(id, (session) => ({ ...session, title }))
     persist(id)
@@ -851,6 +895,8 @@ const removeSessionData = async (id: string): Promise<boolean> => {
   deletingSessions.add(id)
   try {
     getStreamController(id)?.abort()
+    titleControllers.get(id)?.abort()
+    titleControllers.delete(id)
     // 等本会话的流收尾，避免删除之后又被收尾保存写回来。
     await waitForIdle(id)
     if (epoch !== historyEpoch) {
@@ -1005,8 +1051,7 @@ export const sendMessage = (targetSessionId: string | null) => {
     return false
   }
   const speechCosts = takePendingSpeechCosts(targetSessionId)
-  const nextReply =
-    speechCosts.length > 0 ? { ...reply, speechCosts } : reply
+  const nextReply = speechCosts.length > 0 ? { ...reply, speechCosts } : reply
   updateSession(sessionId, (session) => ({
     ...appendBranch(session, history.at(-1)?.id ?? null, [question, nextReply]),
     updatedAt: now,
@@ -1514,6 +1559,10 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
     titleRequests.add(controller)
   }
   set((state) => ({ streaming: { ...state.streaming, [sessionId]: controller } }))
+  // 标题请求先于正式对话请求发出，与回答并行；只有首条消息的时间标题需要替换。
+  if (model.protocol === 'openai-completions' && !capabilities.title) {
+    void generateSessionTitle(sessionId, initial.id, request.question, provider, model)
+  }
   let reply = initial
   let frame = 0
   /** 当前请求的 message ID 与发出时间；费用按这两项去重和计价。 */
@@ -1589,7 +1638,8 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
             }
             if (
               event.type === 'message_delta' &&
-              (event.delta.stop_reason === 'end_turn' || event.delta.stop_reason === 'max_tokens') &&
+              (event.delta.stop_reason === 'end_turn' ||
+                event.delta.stop_reason === 'max_tokens') &&
               event.delta.title?.trim() &&
               titleRequests.has(controller) &&
               !controller.signal.aborted &&
@@ -1598,7 +1648,8 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
               const title = event.delta.title.trim()
               updateSession(sessionId, (session) => {
                 const timestampTitle = formatSessionTitle(session.createdAt)
-                return !session.title || (timestampTitle !== null && session.title === timestampTitle)
+                return !session.title ||
+                  (timestampTitle !== null && session.title === timestampTitle)
                   ? { ...session, title }
                   : session
               })
@@ -1610,11 +1661,8 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
             } else {
               frame ||= requestAnimationFrame(flush)
             }
-
-
           }
         }
-
 
         if (model.protocol === 'anthropic-messages') {
           requestAt = Date.now()
@@ -1690,9 +1738,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
                   ...openAIMessages,
                 ],
                 max_tokens: maxTokens,
-                ...(reasoningEffort === undefined
-                  ? {}
-                  : { reasoning_effort: reasoningEffort }),
+                ...(reasoningEffort === undefined ? {} : { reasoning_effort: reasoningEffort }),
                 ...(toolExecutors.length > 0
                   ? {
                       tools: toolExecutors.map((tool) => tool.definition),
@@ -1845,6 +1891,22 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
       requestAt > 0 ? finishedAt - requestAt : undefined,
       firstTokenAt > 0 ? finishedAt - firstTokenAt : undefined
     )
+    // 标题请求与回答并行，费用在本轮收尾时并入回复；晚于收尾返回的由标题请求自己追加。
+    const pendingTitles = pendingTitleCosts.get(sessionId)
+    if (pendingTitles) {
+      pendingTitleCosts.delete(sessionId)
+      for (const cost of pendingTitles) {
+        reply = withReplyCost(
+          reply,
+          model.cost ?? null,
+          cost.requestId,
+          cost.at,
+          cost.durationMs,
+          undefined,
+          { usage: cost.usage, title: true }
+        )
+      }
+    }
     updateReply(sessionId, reply)
     set((state) => ({
       streaming: Object.fromEntries(
@@ -1861,13 +1923,5 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
         updateSessionUsage(session)
       }
     })
-    if (
-      (reply.status === 'done' || reply.status === 'stopped') &&
-      model.protocol === 'openai-completions' &&
-      !capabilities.title &&
-      (reply.status === 'stopped' || getReplyText(reply).trim().length > 0)
-    ) {
-      void generateSessionTitle(sessionId, reply, request.question, provider, model)
-    }
   }
 }

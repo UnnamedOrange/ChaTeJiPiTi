@@ -107,7 +107,7 @@ export type MessageCost = {
   rates: CostRates
   /** 本次请求的用量。 */
   usage: MessageUsage
-  /** 自动标题请求；只计入费用，不参与回答的吞吐量。 */
+  /** 与首条用户消息并行发出的自动标题请求；单独计费，不参与本轮总吞吐量。 */
   title?: boolean
 }
 

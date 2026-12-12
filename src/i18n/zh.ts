@@ -322,6 +322,7 @@ export const zh = {
   costPeak: '峰时',
   costEstimated: '按供应商目录价格估算，实际以账单为准',
   costRequest: '第 {index} 次',
+  costTitle: '标题计费',
   costSpeechInput: '语音输入',
   costSpeechOutput: '语音输出',
   costSpeechCharacters: '{count} 个计费字符',

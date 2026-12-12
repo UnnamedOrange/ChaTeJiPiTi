@@ -146,11 +146,7 @@ export const calculateTtsCost = (
 }
 
 /** 语音识别按音频时长计费，精确到秒，不足一秒按一秒。 */
-export const calculateAsrCost = (
-  durationMs: number,
-  at: number,
-  requestId: string
-): SpeechCost => {
+export const calculateAsrCost = (durationMs: number, at: number, requestId: string): SpeechCost => {
   const quantity = Math.max(1, Math.ceil(Math.max(0, durationMs) / 1000))
   return {
     requestId,
@@ -190,9 +186,6 @@ export const withReplyCost = (
 
 /** 单次请求的输出吞吐量（token / 秒）；缺少耗时的旧记录返回 null。 */
 export const getCostThroughput = (cost: MessageCost): number | null => {
-  if (cost.title === true) {
-    return null
-  }
   // 读取缓存优先使用首 token 后的解码时长；旧记录没有该字段时回退到总时长。
   const duration = normalizeDuration(cost.generationMs) ?? normalizeDuration(cost.durationMs)
   return duration === undefined ? null : cost.usage.output_tokens / (duration / 1000)
@@ -207,18 +200,25 @@ export type MessageBilling = {
     cacheCreation: number
     output: number
   }
-  /** 本轮输出吞吐量（token / 秒）；任一次请求缺少耗时时为 null，避免只按部分请求估算。 */
+  /** 本轮输出吞吐量（token / 秒）；只统计正式回答，标题请求不论快慢都不并入。 */
   throughput: number | null
+  /** 全部模型请求，含标题请求。 */
   entries: MessageCost[]
+  /** 正式回答请求；续写或工具轮次会产生多次。 */
+  requests: MessageCost[]
+  /** 与首条用户消息并行发出的标题请求。 */
+  titles: MessageCost[]
   tools: ToolCost[]
   speech: SpeechCost[]
-  /** 模型 token 费用；未知模型为 0，工具和语音费用不计入这里。 */
+  /** 正式回答的模型 token 费用；标题、工具与语音各自单独列出。 */
   tokenAmount: number
 }
 
 /** 汇总一条回复的费用；续写产生的多次请求按时间排列。 */
 export const getMessageBilling = (message: AssistantMessage): MessageBilling => {
   const entries = [...(message.costs ?? [])].sort((a, b) => a.at - b.at)
+  const titles = entries.filter((cost) => cost.title === true)
+  const requests = entries.filter((cost) => cost.title !== true)
   const tools = [...(message.toolCosts ?? [])].sort((a, b) => a.at - b.at)
   const speech = [...(message.speechCosts ?? [])].sort((a, b) => a.at - b.at)
   const tokens = { input: 0, cacheRead: 0, cacheCreation: 0, output: 0 }
@@ -226,6 +226,10 @@ export const getMessageBilling = (message: AssistantMessage): MessageBilling => 
   let tokenAmount = 0
   for (const cost of entries) {
     amount += cost.amount
+    // 标题请求单独列为标题计费，不并入回答的 token 汇总。
+    if (cost.title === true) {
+      continue
+    }
     tokenAmount += cost.amount
     tokens.input += cost.usage.input_tokens
     tokens.cacheRead += cost.usage.cache_read_input_tokens
@@ -238,8 +242,8 @@ export const getMessageBilling = (message: AssistantMessage): MessageBilling => 
   for (const cost of speech) {
     amount += cost.amount
   }
-  // 自动标题请求只为标题服务，速度快且不属于回答本身，不参与回答的吞吐量。
-  const measured = entries.filter((cost) => cost.title !== true)
+  // 自动标题请求不属于回答本身，只单独展示，不参与本轮回答的吞吐量。
+  const measured = requests
   const measuredOutput = measured.reduce((sum, cost) => sum + cost.usage.output_tokens, 0)
   const duration = measured.reduce(
     (sum, cost) =>
@@ -257,6 +261,8 @@ export const getMessageBilling = (message: AssistantMessage): MessageBilling => 
     tokens,
     throughput: measured.length > 0 && timed ? measuredOutput / (duration / 1000) : null,
     entries,
+    requests,
+    titles,
     tools,
     speech,
     tokenAmount,

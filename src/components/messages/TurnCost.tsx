@@ -25,7 +25,7 @@ export const TurnCost = ({ message }: { message: AssistantMessage }) => {
   if (billing.calls === 0 && billing.tools.length === 0 && billing.speech.length === 0) {
     return null
   }
-  const single = billing.entries.length === 1 ? billing.entries[0] : null
+  const single = billing.requests.length === 1 ? billing.requests[0] : null
   return (
     <div className={styles.container}>
       <button
@@ -49,7 +49,7 @@ export const TurnCost = ({ message }: { message: AssistantMessage }) => {
       {open ? (
         <div className={styles.panel} role="region" aria-label={t('costDetails')}>
           <div className={styles.panelTitle}>{t('costDetails')}</div>
-          {billing.calls > 0 ? (
+          {billing.requests.length > 0 ? (
             <div className={styles.section}>
               <div className={styles.row}>
                 <span>{t('turnCostLabel')}</span>
@@ -74,6 +74,38 @@ export const TurnCost = ({ message }: { message: AssistantMessage }) => {
               ) : null}
             </div>
           ) : null}
+          {billing.titles.length > 0 ? (
+            <div className={styles.section}>
+              <div className={styles.list}>
+                {billing.titles.map((cost) => {
+                  const throughput = getCostThroughput(cost)
+                  return (
+                    <div key={cost.requestId} className={styles.entry}>
+                      <div className={styles.entryHead}>
+                        <span className={styles.entryTitle}>
+                          {t('costTitle')}
+                          {cost.peak ? <span className={styles.peak}>{t('costPeak')}</span> : null}
+                          <span className={styles.entryTime}>
+                            {formatCostTime(cost.at, locale)}
+                          </span>
+                        </span>
+                        <span className={styles.amount}>{formatCost(cost.amount)}</span>
+                      </div>
+                      <div className={styles.hint}>
+                        {t('costInput')} {formatTokens(cost.usage.input_tokens)} · {t('costCache')}{' '}
+                        {formatTokens(
+                          cost.usage.cache_read_input_tokens +
+                            cost.usage.cache_creation_input_tokens
+                        )}{' '}
+                        · {t('costOutput')} {formatTokens(cost.usage.output_tokens)}
+                        {throughput !== null ? ` · ${formatThroughput(throughput)}` : ''}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          ) : null}
           {billing.tools.length > 0 ? (
             <div className={styles.section}>
               <div className={styles.list}>
@@ -82,9 +114,7 @@ export const TurnCost = ({ message }: { message: AssistantMessage }) => {
                     <div className={styles.entryHead}>
                       <span className={styles.entryTitle}>
                         {t(cost.kind === 'search' ? 'costToolSearch' : 'costToolFetch')}
-                        <span className={styles.entryTime}>
-                          {formatCostTime(cost.at, locale)}
-                        </span>
+                        <span className={styles.entryTime}>{formatCostTime(cost.at, locale)}</span>
                       </span>
                       <span className={styles.amount}>{formatCost(cost.amount)}</span>
                     </div>
@@ -104,9 +134,7 @@ export const TurnCost = ({ message }: { message: AssistantMessage }) => {
                     <div className={styles.entryHead}>
                       <span className={styles.entryTitle}>
                         {t(cost.kind === 'tts' ? 'costSpeechOutput' : 'costSpeechInput')}
-                        <span className={styles.entryTime}>
-                          {formatCostTime(cost.at, locale)}
-                        </span>
+                        <span className={styles.entryTime}>{formatCostTime(cost.at, locale)}</span>
                       </span>
                       <span className={styles.amount}>{formatCost(cost.amount)}</span>
                     </div>
@@ -120,10 +148,10 @@ export const TurnCost = ({ message }: { message: AssistantMessage }) => {
               </div>
             </div>
           ) : null}
-          {billing.entries.length > 1 ? (
+          {billing.requests.length > 1 ? (
             <div className={styles.section}>
               <div className={styles.list}>
-                {billing.entries.map((cost, index) => {
+                {billing.requests.map((cost, index) => {
                   const throughput = getCostThroughput(cost)
                   return (
                     <div key={cost.requestId} className={styles.entry}>
