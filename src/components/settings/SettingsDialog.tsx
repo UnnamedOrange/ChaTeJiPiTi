@@ -18,6 +18,7 @@ import {
   importHistory,
 } from '../../services/chat/backup.js'
 import { useChatStore } from '../../services/chat/store.js'
+import { openChangelog } from '../../services/changelog.js'
 import { regionCodes, getRegionName, provinces } from '../../services/location.js'
 import {
   createSystemPromptsBackup,
@@ -45,7 +46,7 @@ import { closeSettings, useSettingsDialog, type SettingsSection } from './settin
 import styles from './Settings.module.css'
 
 /**
- * 设置弹窗：分「通用设置」（主题、语言、朗读音色、位置）与「数据管理」（API Key、导入、导出、删除）。
+ * 设置弹窗：分「通用设置」（主题、语言、朗读音色、位置、更新日志）与「数据管理」（API Key、导入、导出、删除）。
  * 桌面端为居中弹窗、左侧导航；移动端为底部弹层、导航横排在内容上方
  */
 export const SettingsDialog = () => {
@@ -111,6 +112,7 @@ const SettingsContent = ({
               <LocaleSetting />
               <TtsVoiceSetting />
               <LocationSetting />
+              <ChangelogSetting />
             </>
           ) : section === 'models' ? (
             <ProvidersSection />
@@ -299,6 +301,22 @@ const LocaleSetting = () => {
           ]}
           onChange={setLocale}
         />
+      }
+    />
+  )
+}
+
+/** 更新日志入口：弹窗在 App 层统一挂载，启动后可主动弹出，也可以从这里再次查看。 */
+const ChangelogSetting = () => {
+  const t = useTranslate()
+  return (
+    <SettingCell
+      label={t('changelogTitle')}
+      status={null}
+      action={
+        <Button variant="outlined" size="m" className={styles.cellButton} onClick={openChangelog}>
+          {t('changelogView')}
+        </Button>
       }
     />
   )

@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useTranslate } from '../i18n/index.js'
 import { refreshBalance } from '../services/balance.js'
 import { initCatalog } from '../services/catalog.js'
+import { showChangelogIfUpdated } from '../services/changelog.js'
 import { useSettings } from '../services/settings.js'
 import { useIsMobile, useMobileViewport, usePreventPageScroll } from './viewport.js'
 import {
@@ -16,8 +17,9 @@ import { closeSearchPanel } from '../components/search/searchPanelState.js'
 import { SessionView } from '../components/session/SessionView.js'
 import { MobileHeader } from '../components/session/MobileHeader.js'
 import { Welcome } from '../components/session/Welcome.js'
-import { ensureAnyApiKey } from '../components/settings/settingsDialogState.js'
+import { ensureAnyApiKey, useSettingsDialog } from '../components/settings/settingsDialogState.js'
 import { SettingsDialog } from '../components/settings/SettingsDialog.js'
+import { ChangelogDialog } from '../components/changelog/ChangelogDialog.js'
 import { Toast } from '../components/base/Toast.js'
 import { showToast } from '../components/base/toastState.js'
 import { onUploadNotice } from '../services/attachments.js'
@@ -85,6 +87,19 @@ export const App = () => {
     ensureAnyApiKey()
   }, [])
 
+  // 更新日志让位于要求填写 API Key 的设置弹窗：等它关闭后再主动弹出。
+  useEffect(() => {
+    if (!useSettingsDialog.getState().open) {
+      showChangelogIfUpdated()
+      return
+    }
+    return useSettingsDialog.subscribe((state, previous) => {
+      if (previous.open && !state.open) {
+        showChangelogIfUpdated()
+      }
+    })
+  }, [])
+
   return (
     <>
       <div ref={frameRef} className={styles.frame}>
@@ -145,6 +160,7 @@ export const App = () => {
         <SearchPanel />
       </div>
       <SettingsDialog />
+      <ChangelogDialog />
       <Toast />
     </>
   )
