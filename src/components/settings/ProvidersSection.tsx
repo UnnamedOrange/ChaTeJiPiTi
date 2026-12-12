@@ -107,10 +107,7 @@ export const ProvidersSection = () => {
       </div>
       {adding ? <AddProviderDialog onClose={() => setAdding(false)} /> : null}
       {modelProvider ? (
-        <CatalogModelPicker
-          provider={modelProvider}
-          onClose={() => setModelProviderId(null)}
-        />
+        <CatalogModelPicker provider={modelProvider} onClose={() => setModelProviderId(null)} />
       ) : null}
       {editingProvider ? (
         <Modal
@@ -453,8 +450,7 @@ const ModelCandidatePicker = ({
       model.name.toLowerCase().includes(normalized) ||
       model.id.toLowerCase().includes(normalized)
   )
-  const allVisiblePicked =
-    visible.length > 0 && visible.every((model) => picked.has(model.id))
+  const allVisiblePicked = visible.length > 0 && visible.every((model) => picked.has(model.id))
 
   const toggle = (id: string) => {
     setPicked((current) => {
@@ -571,18 +567,9 @@ const ModelCandidatePicker = ({
   )
 }
 
-const CatalogModelPicker = ({
-  provider,
-  onClose,
-}: {
-  provider: Provider
-  onClose: () => void
-}) => {
+const CatalogModelPicker = ({ provider, onClose }: { provider: Provider; onClose: () => void }) => {
   const t = useTranslate()
-  const load = useCallback(
-    () => loadProviderCatalog(provider.id, true),
-    [provider.id]
-  )
+  const load = useCallback(() => loadProviderCatalog(provider.id, true), [provider.id])
   return (
     <ModelCandidatePicker
       title={t('providerFetchTitle')}
@@ -696,9 +683,7 @@ const ManualProviderForm = ({ onCreated }: { onCreated: () => void }) => {
             className={styles.input}
             value={name}
             placeholder={
-              normalizedRoute.length === 0
-                ? t('providerNamePlaceholder')
-                : normalizedRoute
+              normalizedRoute.length === 0 ? t('providerNamePlaceholder') : normalizedRoute
             }
             aria-label={t('providerName')}
             onChange={(event) => setName(event.target.value)}

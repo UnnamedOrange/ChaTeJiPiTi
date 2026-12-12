@@ -433,7 +433,11 @@ async function* streamOpenAIChat(
     const delta = choice?.delta
     if (delta) {
       for (const call of delta.tool_calls ?? []) {
-        const current = toolCalls.get(call.index) ?? { id: '', name: '', arguments: '' }
+        const current = toolCalls.get(call.index) ?? {
+          id: '',
+          name: '',
+          arguments: '',
+        }
         if (typeof call.id === 'string' && call.id) {
           current.id = call.id
         }
@@ -573,9 +577,7 @@ export const completeOpenAIMessage = async (
           usage?: NonNullable<OpenAIStreamChunk['usage']>
         })
       : {}
-  const content = Array.isArray(record.choices)
-    ? record.choices[0]?.message?.content
-    : undefined
+  const content = Array.isArray(record.choices) ? record.choices[0]?.message?.content : undefined
   const rawToolCalls = Array.isArray(record.choices)
     ? record.choices[0]?.message?.tool_calls
     : undefined

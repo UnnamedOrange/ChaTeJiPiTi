@@ -216,8 +216,7 @@ const parseProviders = (raw: string | null): Provider[] | null => {
           ? item.source
           : 'manual'
       // 非内置供应商统一走 OpenAI 兼容接口，旧数据在这里迁移。
-      const protocol =
-        source === 'builtin' ? item.protocol : ('openai-completions' as const)
+      const protocol = source === 'builtin' ? item.protocol : ('openai-completions' as const)
       const migrated = protocol !== item.protocol
       const trimmedBaseUrl = item.baseUrl.replace(/\/+$/, '')
       const baseUrl =
@@ -227,9 +226,7 @@ const parseProviders = (raw: string | null): Provider[] | null => {
       const models = item.models
         .map((model) => parseModel(model, source))
         .filter((model): model is ProviderModel => model !== null)
-        .map((model) =>
-          migrated ? { ...model, protocol, baseUrl: undefined } : model
-        )
+        .map((model) => (migrated ? { ...model, protocol, baseUrl: undefined } : model))
       if (models.length === 0) {
         return []
       }
@@ -470,9 +467,7 @@ export const forgetSessionModel = (key: string) => {
   if (!Object.hasOwn(state.sessionModels, key)) {
     return
   }
-  const next = Object.fromEntries(
-    Object.entries(state.sessionModels).filter(([id]) => id !== key)
-  )
+  const next = Object.fromEntries(Object.entries(state.sessionModels).filter(([id]) => id !== key))
   write(KEYS.sessionModels, JSON.stringify(next))
   useSettings.setState({ sessionModels: next })
 }

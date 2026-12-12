@@ -94,7 +94,9 @@ const sourceLabel = (result: WebSearchResult): string => {
 
 const clip = (value: string, length: number) =>
   Array.from(value).length > length
-    ? `${Array.from(value).slice(0, length - 1).join('')}…`
+    ? `${Array.from(value)
+        .slice(0, length - 1)
+        .join('')}…`
     : value
 
 export const formatSearchOutput = (results: readonly WebSearchResult[]): string => {

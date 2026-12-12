@@ -124,7 +124,8 @@ select.input {
 
 .addModelButton:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px var(--dsw-alias-state-business-primary, var(--dsw-alias-button-primary-fill));
+  box-shadow: 0 0 0 2px
+    var(--dsw-alias-state-business-primary, var(--dsw-alias-button-primary-fill));
 }
 
 .helpButton {

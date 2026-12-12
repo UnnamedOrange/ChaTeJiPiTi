@@ -14,7 +14,8 @@ const definition: OpenAITool = {
   type: 'function',
   function: {
     name: 'web_search',
-    description: 'Search the web for current information. Returns an optional summary answer and a list of source URLs.',
+    description:
+      'Search the web for current information. Returns an optional summary answer and a list of source URLs.',
     parameters: {
       type: 'object',
       properties: {
@@ -107,12 +108,7 @@ export const webSearchTool: ToolExecutor = {
     let results: WebSearchResult[] = []
     let failed = false
     try {
-      results = await searchWeb(
-        context.apiKey,
-        query,
-        context.originalQuestion,
-        signal
-      )
+      results = await searchWeb(context.apiKey, query, context.originalQuestion, signal)
     } catch (error) {
       if (signal.aborted) {
         throw error

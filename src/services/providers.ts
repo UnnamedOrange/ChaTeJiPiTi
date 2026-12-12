@@ -449,7 +449,11 @@ export const thinkingFormatOf = (provider: Provider, model: ProviderModel): Thin
   if (provider.id === 'zai' || baseUrl.includes('api.z.ai') || baseUrl.includes('bigmodel.cn')) {
     return 'zai'
   }
-  if (provider.id === 'together' || baseUrl.includes('together.ai') || baseUrl.includes('together.xyz')) {
+  if (
+    provider.id === 'together' ||
+    baseUrl.includes('together.ai') ||
+    baseUrl.includes('together.xyz')
+  ) {
     return 'together'
   }
   if (provider.id === 'openrouter' || baseUrl.includes('openrouter.ai')) {

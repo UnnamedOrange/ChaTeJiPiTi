@@ -70,11 +70,7 @@ const callBlock = (url: string, id: string): ServerToolUseBlock => ({
   kind: 'deep_search',
 })
 
-const resultBlock = (
-  url: string,
-  content: string | null,
-  id: string
-): WebFetchToolResultBlock => ({
+const resultBlock = (url: string, content: string | null, id: string): WebFetchToolResultBlock => ({
   type: 'web_fetch_tool_result',
   tool_use_id: id,
   kind: 'deep_search',

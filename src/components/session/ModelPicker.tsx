@@ -63,9 +63,7 @@ export const ModelPicker = ({
 
   const selectable = useMemo(
     () =>
-      providers.filter(
-        (provider) => provider.models.length > 0 && providerSelectable(provider)
-      ),
+      providers.filter((provider) => provider.models.length > 0 && providerSelectable(provider)),
     [providers]
   )
   const choices = useMemo<Choice[]>(
@@ -155,13 +153,11 @@ export const ModelPicker = ({
     items[next]?.focus()
   }
 
-  const label =
-    current?.model.name ?? choices[0]?.model.name ?? t('modelPickerModel')
+  const label = current?.model.name ?? choices[0]?.model.name ?? t('modelPickerModel')
   const selectableCount = choices.length
   const pendingWarning =
     recorded !== undefined &&
-    (recorded.providerId !== selection.providerId ||
-      recorded.modelId !== selection.modelId)
+    (recorded.providerId !== selection.providerId || recorded.modelId !== selection.modelId)
 
   return (
     <>
@@ -177,9 +173,7 @@ export const ModelPicker = ({
           open && styles.triggerOpen,
           pendingWarning && styles.triggerWarning
         )}
-        aria-label={
-          selectableCount < 2 ? label : t('modelPickerAria', { model: label })
-        }
+        aria-label={selectableCount < 2 ? label : t('modelPickerAria', { model: label })}
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={selectableCount < 2}

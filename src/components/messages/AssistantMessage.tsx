@@ -145,11 +145,7 @@ export const AssistantMessage = memo(function AssistantMessage({
           <div className={clsx(styles.actions, isLast && styles.alwaysShow)}>
             {copyText ? <CopyButton text={copyText} /> : null}
             {responseText && !refused ? (
-              <ReadAloudButton
-                sessionId={sessionId}
-                messageId={message.id}
-                text={responseText}
-              />
+              <ReadAloudButton sessionId={sessionId} messageId={message.id} text={responseText} />
             ) : null}
             <RetryMenu sessionId={sessionId} message={message} disabled={busy || refused} />
           </div>

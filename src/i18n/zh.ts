@@ -274,7 +274,8 @@ export const zh = {
   thinkingRemoveLevel: '删除档位',
   thinkingNeedsLevel: '至少添加一个 Off 以外的档位；不需要思考请关闭推理等级。',
   thinkingValueRequired: 'Off 以外的档位都需要填写 API 参数值，且参数值不能为空字符串。',
-  thinkingLevelsOnly: '此 API 协议仅接受 minimal、low、medium 和 high 档位，且每个档位的 API 参数值须与档位名称相同。请修改或删除其他档位。',
+  thinkingLevelsOnly:
+    '此 API 协议仅接受 minimal、low、medium 和 high 档位，且每个档位的 API 参数值须与档位名称相同。请修改或删除其他档位。',
   thinkingOffValue: '关闭思考',
   thinkingHelp: '推理等级说明',
   thinkingHelpText:

@@ -289,7 +289,8 @@ export const en = {
   thinkingRemoveLevel: 'Delete level',
   thinkingNeedsLevel: 'Add at least one level besides Off, or turn reasoning levels off.',
   thinkingValueRequired: 'Every level besides Off needs an API value, and no value can be empty.',
-  thinkingLevelsOnly: 'This API protocol accepts only the minimal, low, medium, and high levels, each with its level name as the API value. Change or remove the other levels.',
+  thinkingLevelsOnly:
+    'This API protocol accepts only the minimal, low, medium, and high levels, each with its level name as the API value. Change or remove the other levels.',
   thinkingOffValue: 'Turns reasoning off',
   thinkingHelp: 'About reasoning levels',
   thinkingHelpText:

@@ -30,9 +30,7 @@ export const ReadAloudButton = ({
     <IconButton
       icon={status === 'idle' ? <IconPlayMediaOutline16 /> : <ReadingBars mode={status} />}
       tooltip={
-        status === 'idle'
-          ? t(hasDeepSeekKey ? 'ttsPlay' : 'ttsRequiresDeepSeekKey')
-          : t('ttsStop')
+        status === 'idle' ? t(hasDeepSeekKey ? 'ttsPlay' : 'ttsRequiresDeepSeekKey') : t('ttsStop')
       }
       tooltipPlacement="bottom"
       onClick={() => {

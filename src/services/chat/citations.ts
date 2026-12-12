@@ -66,27 +66,26 @@ export const withSearchCitations = (reply: AssistantMessage): AssistantMessage =
         encrypted_index: '',
       })
     }
-    const text = block.text
-      .replace(
-        LINK,
-        (
-          match,
-          label: string | undefined,
-          link: string | undefined,
-          bare: string | undefined,
-          index: string | undefined,
-          offset: number
-        ) => {
-          const trailing = bare?.match(/[.,;:!?，。；：！？、]+$/u)?.[0] ?? ''
-          const url = link?.trim() ?? bare?.slice(0, bare.length - trailing.length).trim()
-          const source = index ? sources[Number(index) - 1] : url ? byUrl.get(url) : undefined
-          if (!source) {
-            return match
-          }
-          add(source, offset)
-          return index ? '' : `${label ?? source.title ?? ''}${trailing}`
+    const text = block.text.replace(
+      LINK,
+      (
+        match,
+        label: string | undefined,
+        link: string | undefined,
+        bare: string | undefined,
+        index: string | undefined,
+        offset: number
+      ) => {
+        const trailing = bare?.match(/[.,;:!?，。；：！？、]+$/u)?.[0] ?? ''
+        const url = link?.trim() ?? bare?.slice(0, bare.length - trailing.length).trim()
+        const source = index ? sources[Number(index) - 1] : url ? byUrl.get(url) : undefined
+        if (!source) {
+          return match
         }
-      )
+        add(source, offset)
+        return index ? '' : `${label ?? source.title ?? ''}${trailing}`
+      }
+    )
     for (const [title, source] of byTitle) {
       if (title.length >= 6 && text.includes(title)) {
         add(source, text.indexOf(title))

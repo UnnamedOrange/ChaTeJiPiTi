@@ -93,17 +93,14 @@ export const TurnCost = ({ message }: { message: AssistantMessage }) => {
                       <span className={styles.entryTitle}>
                         {t('costTitle')}
                         {cost.peak ? <span className={styles.peak}>{t('costPeak')}</span> : null}
-                        <span className={styles.entryTime}>
-                          {formatCostTime(cost.at, locale)}
-                        </span>
+                        <span className={styles.entryTime}>{formatCostTime(cost.at, locale)}</span>
                       </span>
                       <span className={styles.amount}>{formatCost(cost.amount)}</span>
                     </div>
                     <div className={styles.hint}>
                       {t('costInput')} {formatTokens(cost.usage.input_tokens)} · {t('costCache')}{' '}
                       {formatTokens(
-                        cost.usage.cache_read_input_tokens +
-                          cost.usage.cache_creation_input_tokens
+                        cost.usage.cache_read_input_tokens + cost.usage.cache_creation_input_tokens
                       )}{' '}
                       · {t('costOutput')} {formatTokens(cost.usage.output_tokens)}
                       {throughput !== null ? ` · ${formatThroughput(throughput)}` : ''}
@@ -121,15 +118,11 @@ export const TurnCost = ({ message }: { message: AssistantMessage }) => {
                       <div className={styles.entryHead}>
                         <span className={styles.entryTitle}>
                           {t(kind === 'search' ? 'costToolSearch' : 'costToolFetch')}
-                          <span className={styles.entryTime}>
-                            {formatCostTime(lastAt, locale)}
-                          </span>
+                          <span className={styles.entryTime}>{formatCostTime(lastAt, locale)}</span>
                         </span>
                         <span className={styles.amount}>{formatCost(amount)}</span>
                       </div>
-                      <div className={styles.hint}>
-                        {t('costToolRequests', { count })}
-                      </div>
+                      <div className={styles.hint}>{t('costToolRequests', { count })}</div>
                     </div>
                   </div>
                 )
@@ -165,17 +158,14 @@ export const TurnCost = ({ message }: { message: AssistantMessage }) => {
                       <span className={styles.entryTitle}>
                         {t('costRequest', { index: index + 1 })}
                         {cost.peak ? <span className={styles.peak}>{t('costPeak')}</span> : null}
-                        <span className={styles.entryTime}>
-                          {formatCostTime(cost.at, locale)}
-                        </span>
+                        <span className={styles.entryTime}>{formatCostTime(cost.at, locale)}</span>
                       </span>
                       <span className={styles.amount}>{formatCost(cost.amount)}</span>
                     </div>
                     <div className={styles.hint}>
                       {t('costInput')} {formatTokens(cost.usage.input_tokens)} · {t('costCache')}{' '}
                       {formatTokens(
-                        cost.usage.cache_read_input_tokens +
-                          cost.usage.cache_creation_input_tokens
+                        cost.usage.cache_read_input_tokens + cost.usage.cache_creation_input_tokens
                       )}{' '}
                       · {t('costOutput')} {formatTokens(cost.usage.output_tokens)}
                       {throughput !== null ? ` · ${formatThroughput(throughput)}` : ''}
