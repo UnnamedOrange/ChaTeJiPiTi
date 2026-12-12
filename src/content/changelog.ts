@@ -14,6 +14,10 @@ export const CHANGELOG: readonly ChangelogRelease[] = [
     date: '2026-12-12',
     changes: [
       {
+        zh: '**思考结束后自动收起**：默认折叠思考过程。',
+        en: '**Thinking collapses when finished**: The thinking process is collapsed by default.',
+      },
+      {
         zh: '**重试菜单更清楚**：菜单顶部会写明这条回答使用的模型，点一下就能按原来的模型和思考强度重新生成。',
         en: '**A clearer retry menu**: The top of the menu now names the model used for the answer, so one click retries with the same model and thinking effort.',
       },

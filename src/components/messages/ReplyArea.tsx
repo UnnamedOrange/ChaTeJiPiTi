@@ -64,6 +64,7 @@ const useTicker = (active: boolean, interval: number) => {
 /**
  * 思考与工具步骤的时间线：
  * 开启深度思考时带可折叠的标题（正在思考 / 正在搜索 / 正在浏览网页 / 已思考（用时 N 秒））；
+ * 正文开始时收起过程，后续重新思考或调用工具时自动展开，手动点过标题后完全按用户选择显示；
  * 未开启时只有工具步骤（如普通搜索的「已阅读 N 个网页」）。
  */
 export const ReplyArea = memo(function ReplyArea({
@@ -78,9 +79,11 @@ export const ReplyArea = memo(function ReplyArea({
   hasResponse: boolean
 }) {
   useTranslate()
-  const [open, setOpen] = useState(true)
+  const [open, setOpen] = useState(!hasResponse)
   const titleRef = useRef<HTMLDivElement | null>(null)
   const collapseAnchor = useRef<{ top: number; scroller: HTMLElement | null } | null>(null)
+  /** 用户手动操作过折叠状态；此后自动收起与展开都不再覆盖。 */
+  const manuallyToggled = useRef(false)
   const titleActive = streaming && !hasResponse
   useTicker(titleActive, 1000)
 
@@ -101,6 +104,28 @@ export const ReplyArea = memo(function ReplyArea({
     collapseAnchor.current = null
   }, [open])
 
+  // 正文开始后收起过程；后续重新思考或调用工具时再展开，用户手动点过标题后完全按用户选择显示。
+  useLayoutEffect(() => {
+    if (!streaming || manuallyToggled.current) {
+      return
+    }
+    const nextOpen = !hasResponse
+    if (nextOpen === open) {
+      return
+    }
+    if (nextOpen) {
+      setOpen(true)
+      return
+    }
+    if (titleRef.current) {
+      collapseAnchor.current = {
+        top: titleRef.current.getBoundingClientRect().top,
+        scroller: scrollParent(titleRef.current),
+      }
+    }
+    setOpen(false)
+  }, [hasResponse, open, streaming])
+
   // 没有思考与工具步骤时整块不渲染；提前返回必须排在所有 Hook 之后，否则步骤从无到有会改变 Hook 数量。
   if (view.steps.length === 0 && !(message.thinking && streaming)) {
     return null
@@ -111,6 +136,7 @@ export const ReplyArea = memo(function ReplyArea({
   const stopped = !streaming && !hasResponse
 
   const toggle = () => {
+    manuallyToggled.current = true
     if (open && titleRef.current) {
       collapseAnchor.current = {
         top: titleRef.current.getBoundingClientRect().top,
