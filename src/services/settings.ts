@@ -6,6 +6,7 @@ import {
   THINKING_LEVELS,
   findModel,
   isThinkingEffort,
+  isThinkingFormat,
   providerSelectable,
   withBuiltinProvider,
   type ModelSelection,
@@ -129,7 +130,10 @@ const parseThinkingLevelMap = (value: unknown): ThinkingLevelMap | undefined => 
   let found = false
   for (const level of [...THINKING_LEVELS, 'off'] as const) {
     const raw = value[level]
-    if (typeof raw === 'string' && raw.length > 0) {
+    if (raw === null) {
+      map[level] = null
+      found = true
+    } else if (typeof raw === 'string' && raw.length > 0) {
       map[level] = raw
       found = true
     }
@@ -161,6 +165,8 @@ const parseModel = (value: unknown, source: Provider['source']): ProviderModel |
       safetyCheck: capabilities.safetyCheck === true,
     },
     ...(thinkingLevelMap === undefined ? {} : { thinkingLevelMap }),
+    ...(isThinkingFormat(value.thinkingFormat) ? { thinkingFormat: value.thinkingFormat } : {}),
+    ...(value.supportsReasoningEffort === false ? { supportsReasoningEffort: false } : {}),
     ...(value.midConvoEffort === true ? { midConvoEffort: true } : {}),
     ...(typeof value.contextWindow === 'number' ? { contextWindow: value.contextWindow } : {}),
     ...(typeof value.maxTokens === 'number' ? { maxTokens: value.maxTokens } : {}),

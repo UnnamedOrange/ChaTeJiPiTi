@@ -31,6 +31,7 @@ import {
   acceptsAttachment,
   findModel,
   normalizeThinkingEffort,
+  openAIThinkingParams,
   providerReady,
   providerSelectable,
   thinkingEffortValue,
@@ -236,8 +237,8 @@ const generateSessionTitle = async (
   titleControllers.set(sessionId, controller)
   const timeout = setTimeout(() => controller.abort(), 30_000)
   const startedAt = Date.now()
-  // 标题只需要一句话，显式关闭思考，避免推理 token 计入输出并挤占标题额度。
-  const titleReasoningEffort = thinkingEffortValue(model, 'off')
+  // 标题只需要一句话，按模型格式显式关闭思考，避免推理 token 计入输出并挤占标题额度。
+  const titleThinking = openAIThinkingParams(provider, model, 'off')
   try {
     const result = await completeOpenAIMessage(
       model.baseUrl ?? provider.baseUrl,
@@ -249,7 +250,7 @@ const generateSessionTitle = async (
           { role: 'user', content: text.slice(0, TITLE_INPUT_CHARS) },
         ],
         max_tokens: TITLE_MAX_TOKENS,
-        ...(titleReasoningEffort === undefined ? {} : { reasoning_effort: titleReasoningEffort }),
+        ...titleThinking,
       },
       controller.signal
     )
@@ -1738,7 +1739,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
                   ...openAIMessages,
                 ],
                 max_tokens: maxTokens,
-                ...(reasoningEffort === undefined ? {} : { reasoning_effort: reasoningEffort }),
+                ...openAIThinkingParams(provider, model, thinkingEffort),
                 ...(toolExecutors.length > 0
                   ? {
                       tools: toolExecutors.map((tool) => tool.definition),

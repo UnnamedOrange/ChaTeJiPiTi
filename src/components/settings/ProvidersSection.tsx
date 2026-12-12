@@ -16,8 +16,6 @@ import {
   type ModelCapabilities,
   type Provider,
   type ProviderModel,
-  type ThinkingLevel,
-  type ThinkingLevelMap,
 } from '../../services/providers.js'
 import {
   addProvider,
@@ -33,13 +31,14 @@ import { showToast } from '../base/toastState.js'
 import { IconPlusOutline16, IconRefreshOutline16, IconTrashOutline16 } from '../base/icons.js'
 import { formatTokenCount, parseTokenCount } from '../../utils/format.js'
 import styles from './Settings.module.css'
+import { ModelReasoningEfforts } from './ModelReasoningEfforts.js'
 
 const CAPABILITIES: readonly { key: keyof ModelCapabilities; label: TranslationKey }[] = [
   { key: 'images', label: 'capabilityImages' },
-  { key: 'thinking', label: 'capabilityThinking' },
 ]
 
-const THINKING_LEVEL_OPTIONS = ['off', ...THINKING_LEVELS] as const
+/** 模型可以声明的全部档位，off 在最前。 */
+const REASONING_LEVELS: readonly string[] = ['off', ...THINKING_LEVELS]
 
 /** 模型与供应商设置：内置 DeepSeek、开源目录供应商与手动供应商共用一张列表。 */
 export const ProvidersSection = () => {
@@ -838,17 +837,6 @@ export const ProviderModelsEditor = ({
     const model = models[index]
     update(index, { name: model.name.trim() || model.id.trim() })
   }
-  const toggleLevel = (index: number, level: ThinkingLevel | 'off') => {
-    const current = models[index].thinkingLevelMap ?? {}
-    const entries = Object.entries(current).filter(([key]) => key !== level)
-    // 勾选 off 时显式发送 none；不勾选则不追加字段。
-    const next =
-      current[level] === undefined
-        ? { ...Object.fromEntries(entries), [level]: level === 'off' ? 'none' : level }
-        : Object.fromEntries(entries)
-    const thinkingLevelMap = Object.keys(next).length === 0 ? undefined : (next as ThinkingLevelMap)
-    update(index, { thinkingLevelMap })
-  }
 
   return (
     <div className={styles.modelEditor}>
@@ -906,23 +894,14 @@ export const ProviderModelsEditor = ({
                 </label>
               ))}
             </div>
-            {model.capabilities.thinking ? (
-              <div className={styles.thinkingLevels}>
-                <span className={styles.fieldLabel}>{t('thinkingLevels')}</span>
-                <div className={styles.capabilityGrid}>
-                  {THINKING_LEVEL_OPTIONS.map((level) => (
-                    <label className={styles.capability} key={level}>
-                      <input
-                        type="checkbox"
-                        checked={model.thinkingLevelMap?.[level] !== undefined}
-                        onChange={() => toggleLevel(index, level)}
-                      />
-                      {level}
-                    </label>
-                  ))}
-                </div>
-              </div>
-            ) : null}
+            <ModelReasoningEfforts
+              model={model}
+              levels={REASONING_LEVELS}
+              levelsOnly={false}
+              position={index + 1}
+              disabled={false}
+              onChange={(next) => update(index, next)}
+            />
           </details>
           {!model.id.trim() ? <p className={styles.error}>{t('providerModelIdRequired')}</p> : null}
         </div>

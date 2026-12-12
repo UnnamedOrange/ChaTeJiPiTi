@@ -22,8 +22,28 @@ export type ThinkingLevel = (typeof THINKING_LEVELS)[number]
 /** default 表示不显式传强度，off 表示关闭思考。 */
 export type ThinkingEffort = 'default' | 'off' | ThinkingLevel
 
-/** 模型声明支持的思考强度；值为实际发给接口的参数，缺省或 null 表示不支持。 */
+/** 模型声明的思考强度档位：字符串为实际下发的值，null 表示不展示该档。 */
 export type ThinkingLevelMap = Partial<Record<ThinkingLevel | 'off', string | null>>
+
+/** OpenAI 兼容接口的思考参数格式，名称与 DSH 所用 pi-ai 的 thinkingFormat 完全一致。 */
+export const THINKING_FORMATS = [
+  'openai',
+  'deepseek',
+  'openrouter',
+  'together',
+  'baseten',
+  'zai',
+  'qwen',
+  'chat-template',
+  'qwen-chat-template',
+  'string-thinking',
+  'ant-ling',
+] as const
+
+export type ThinkingFormat = (typeof THINKING_FORMATS)[number]
+
+export const isThinkingFormat = (value: unknown): value is ThinkingFormat =>
+  typeof value === 'string' && (THINKING_FORMATS as readonly string[]).includes(value)
 
 export const isThinkingLevel = (value: unknown): value is ThinkingLevel =>
   typeof value === 'string' && (THINKING_LEVELS as readonly string[]).includes(value)
@@ -70,6 +90,10 @@ export type ProviderModel = {
   capabilities: ModelCapabilities
   /** 模型支持的思考强度；缺省时只提供默认与关闭。 */
   thinkingLevelMap?: ThinkingLevelMap
+  /** OpenAI 兼容请求的思考参数格式；缺省按 openai 处理。 */
+  thinkingFormat?: ThinkingFormat
+  /** 接口是否接受 reasoning_effort；缺省视为接受。 */
+  supportsReasoningEffort?: boolean
   /** pi-ai 目录声明该模型支持在同一对话中切换思考强度。 */
   midConvoEffort?: boolean
   contextWindow?: number
@@ -218,7 +242,9 @@ export const createBuiltinProvider = (apiKey: string | null): Provider => ({
         latestReminder: false,
         safetyCheck: false,
       },
-      thinkingLevelMap: { high: 'high', max: 'max' },
+      // 目录里的思考声明：deepseek 格式在关闭档位下发 thinking disabled，null 档位不展示。
+      thinkingFormat: 'deepseek',
+      thinkingLevelMap: { minimal: null, low: 'low', medium: null, high: 'high', max: 'max' },
       contextWindow: 1_000_000,
       maxTokens: 128_000,
       cost: { cacheHit: 0.15, cacheMiss: 4.5, cacheWrite: 0.15, output: 13.5, peak: true },
@@ -281,7 +307,10 @@ const thinkingLevelMapOf = (value: unknown): ThinkingLevelMap | undefined => {
   let found = false
   for (const level of [...THINKING_LEVELS, 'off'] as const) {
     const raw = value[level]
-    if (typeof raw === 'string' && raw.length > 0) {
+    if (raw === null) {
+      map[level] = null
+      found = true
+    } else if (typeof raw === 'string' && raw.length > 0) {
       map[level] = raw
       found = true
     }
@@ -332,6 +361,10 @@ export const catalogModels = (raw: unknown): ProviderModel[] => {
           thinking: value.reasoning === true,
         },
         ...(thinkingLevelMap === undefined ? {} : { thinkingLevelMap }),
+        ...(isThinkingFormat(compat?.thinkingFormat)
+          ? { thinkingFormat: compat.thinkingFormat }
+          : {}),
+        ...(compat?.supportsReasoningEffort === false ? { supportsReasoningEffort: false } : {}),
         ...(compat?.supportsMidConvoEffort === true ? { midConvoEffort: true } : {}),
         ...(numberOf(value.contextWindow) === undefined
           ? {}
@@ -390,6 +423,117 @@ export const normalizeThinkingEffort = (
     return 'default'
   }
   return thinkingEffortValue(model, effort) === undefined ? 'default' : effort
+}
+
+/** OpenAI 兼容请求里的思考参数；字段随 thinkingFormat 变化，default 不产生任何字段。 */
+export type OpenAIThinkingParams = {
+  thinking?: { type: 'enabled' | 'disabled'; clear_thinking?: boolean } | string
+  reasoning?: { effort?: string; enabled?: boolean }
+  enable_thinking?: boolean
+  chat_template_kwargs?: Record<string, unknown>
+  reasoning_effort?: string
+}
+
+/**
+ * 模型的思考参数格式：先看模型声明，再按供应商标识与地址推断，与 pi-ai 的 detectCompat 一致。
+ * 缺省按 openai 处理；声明只能来自目录数据或内置目录，界面不单独暴露。
+ */
+export const thinkingFormatOf = (provider: Provider, model: ProviderModel): ThinkingFormat => {
+  if (model.thinkingFormat !== undefined) {
+    return model.thinkingFormat
+  }
+  const baseUrl = (model.baseUrl ?? provider.baseUrl).toLowerCase()
+  if (provider.id === 'deepseek' || baseUrl.includes('api.deepseek.com')) {
+    return 'deepseek'
+  }
+  if (provider.id === 'zai' || baseUrl.includes('api.z.ai') || baseUrl.includes('bigmodel.cn')) {
+    return 'zai'
+  }
+  if (provider.id === 'together' || baseUrl.includes('together.ai') || baseUrl.includes('together.xyz')) {
+    return 'together'
+  }
+  if (provider.id === 'openrouter' || baseUrl.includes('openrouter.ai')) {
+    return 'openrouter'
+  }
+  return 'openai'
+}
+
+/**
+ * 按 DSH 所用 pi-ai 的 openai-completions 分发逐条生成思考参数。
+ * default 交给服务端默认；off 按每种格式自己的关闭方式下发，缺失映射时用档位本身作线上值。
+ */
+export const openAIThinkingParams = (
+  provider: Provider,
+  model: ProviderModel,
+  effort: ThinkingEffort
+): OpenAIThinkingParams => {
+  if (!model.capabilities.thinking || effort === 'default') {
+    return {}
+  }
+  const level = effort === 'off' ? undefined : effort
+  const map = model.thinkingLevelMap
+  const supportsEffort = model.supportsReasoningEffort !== false
+  const wire = (value: ThinkingLevel): string =>
+    typeof map?.[value] === 'string' ? (map[value] as string) : value
+  const off = map?.off
+  switch (thinkingFormatOf(provider, model)) {
+    case 'zai':
+      return {
+        thinking:
+          level === undefined ? { type: 'disabled' } : { type: 'enabled', clear_thinking: false },
+        ...(level !== undefined && supportsEffort ? { reasoning_effort: wire(level) } : {}),
+      }
+    case 'qwen':
+      return {
+        enable_thinking: level !== undefined,
+        ...(level !== undefined && supportsEffort ? { reasoning_effort: wire(level) } : {}),
+      }
+    case 'qwen-chat-template':
+      return {
+        chat_template_kwargs: {
+          enable_thinking: level !== undefined,
+          preserve_thinking: true,
+        },
+      }
+    case 'chat-template':
+      // 模板参数按模型配置；没有配置入口时与 pi-ai 一致，不下发任何字段。
+      return {}
+    case 'baseten':
+      if (level === undefined) {
+        return supportsEffort && typeof off === 'string' ? { reasoning_effort: off } : {}
+      }
+      return supportsEffort ? { reasoning_effort: wire(level) } : {}
+    case 'deepseek':
+      if (level === undefined) {
+        return off === null ? {} : { thinking: { type: 'disabled' } }
+      }
+      return {
+        thinking: { type: 'enabled' },
+        ...(supportsEffort ? { reasoning_effort: wire(level) } : {}),
+      }
+    case 'openrouter':
+      if (level === undefined) {
+        return off === null ? {} : { reasoning: { effort: typeof off === 'string' ? off : 'none' } }
+      }
+      return { reasoning: { effort: wire(level) } }
+    case 'together':
+      return {
+        reasoning: { enabled: level !== undefined },
+        ...(level !== undefined && supportsEffort ? { reasoning_effort: wire(level) } : {}),
+      }
+    case 'string-thinking':
+      if (level === undefined) {
+        return off === null ? {} : { thinking: typeof off === 'string' ? off : 'none' }
+      }
+      return { thinking: wire(level) }
+    case 'ant-ling':
+    case 'openai':
+      if (level !== undefined) {
+        return supportsEffort ? { reasoning_effort: wire(level) } : {}
+      }
+      // off 没有显式取值时按 none 下发；否则供应商默认开启思考，等于没关。
+      return supportsEffort ? { reasoning_effort: typeof off === 'string' ? off : 'none' } : {}
+  }
 }
 
 /** 按标识查找供应商与模型；选择失效时返回 null，由调用方给出明确处理。 */

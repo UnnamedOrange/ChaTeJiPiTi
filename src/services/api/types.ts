@@ -238,8 +238,12 @@ export type OpenAIChatRequest = {
   model: string
   messages: OpenAIMessageParam[]
   max_tokens?: number
-  /** 仅模型声明思考能力且用户开启时出现。 */
+  /** 思考参数；具体下发哪个字段由模型的 thinkingFormat 决定。 */
   reasoning_effort?: string
+  thinking?: { type: 'enabled' | 'disabled'; clear_thinking?: boolean } | string
+  reasoning?: { effort?: string; enabled?: boolean }
+  enable_thinking?: boolean
+  chat_template_kwargs?: Record<string, unknown>
   stream_options?: { include_usage: true }
   tools?: OpenAITool[]
   tool_choice?: 'auto' | 'none'
