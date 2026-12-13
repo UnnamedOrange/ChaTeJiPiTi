@@ -67,6 +67,7 @@ import {
 } from './drafts.js'
 import { createLatestReminder } from './latestReminder.js'
 import { executeToolCalls } from './tools/loop.js'
+import type { ToolExecutor } from './tools/types.js'
 import { webFetchTool } from './tools/webFetch.js'
 import { webSearchTool } from './tools/webSearch.js'
 import { getSessionSettings } from './sessionSettings.js'
@@ -105,16 +106,17 @@ const FILE_RETRY_LIMIT = 2
 /** 退避基数，第 n 次重试等待 2^n 倍；连续失败达到上限就放弃，把原始报错展示出来 */
 const FILE_RETRY_BASE_DELAY = 1000
 
-/** 阅读链接与智能搜索都按模型能力声明；搜索开关只控制是否另行声明搜索工具。 */
+/** 网页服务端工具按模型能力与搜索开关注入；其他服务端扩展不经过这里。 */
 const serverTools = (
   model: ProviderModel,
-  search: boolean
+  search: boolean,
+  webTools: boolean
 ): NonNullable<AnthropicMessageRequest['tools']> => {
   const tools: NonNullable<AnthropicMessageRequest['tools']> = []
-  if (model.capabilities.readLinks) {
+  if (webTools && model.capabilities.readLinks) {
     tools.push({ type: 'deepseek_read_url', name: 'deepseek_read_url' })
   }
-  if (search && model.capabilities.search) {
+  if (webTools && search && model.capabilities.search) {
     tools.push({ type: 'deepseek_web_search', name: 'deepseek_web_search' })
   }
   return tools
@@ -1614,6 +1616,8 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
   const usesFiles = anthropic && capabilities.files
   const usesInlineImages = !usesFiles && capabilities.images
   const usesServerTools = anthropic && (capabilities.search || capabilities.readLinks)
+  // 内置 DeepSeek 保持官方既有行为；其他供应商仅在开启搜索时声明网页工具。
+  const usesWebTools = provider.source === 'builtin' || initial.search === true
   // 支持标题扩展的模型沿用智能标题；其他模型留下的时间标题也允许被替换。
   const titleSession = getSession(sessionId)
   /** 会话建立时固定的系统提示词；没有快照的会话使用默认提示词。 */
@@ -1674,6 +1678,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           files: usesFiles,
           images: usesInlineImages,
           serverTools: usesServerTools,
+          webTools: usesServerTools && usesWebTools,
           thinking,
           imagesMap: images,
           latestReminder,
@@ -1681,13 +1686,19 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
         })
         const maxTokens = model.maxTokens ?? DEFAULT_MAX_TOKENS
         const reasoningEffort = thinkingEffortValue(model, thinkingEffort)
-        const serverToolList = usesServerTools ? serverTools(model, initial.search ?? false) : []
+        const serverToolList = usesServerTools
+          ? serverTools(model, initial.search ?? false, usesWebTools)
+          : []
         const openAIMessages = toOpenAIMessages(messages)
         const searchKey = getDeepSeekApiKey()
-        const toolExecutors =
-          !anthropic && searchKey
-            ? [webFetchTool, ...(initial.search === true ? [webSearchTool] : [])]
-            : []
+        const toolExecutors: ToolExecutor[] = []
+        // 网页工具按搜索开关声明；其他客户端工具不受该开关影响。
+        if (!anthropic && searchKey && usesWebTools) {
+          toolExecutors.push(webFetchTool)
+          if (initial.search === true) {
+            toolExecutors.push(webSearchTool)
+          }
+        }
         const usedTools = new Set<string>()
         let toolRound = 0
         let searchRound = 0

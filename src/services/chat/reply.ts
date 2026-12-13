@@ -251,6 +251,8 @@ export type RequestMessageOptions = {
   images: boolean
   /** 服务端工具与 latest_reminder 扩展。 */
   serverTools: boolean
+  /** 是否允许网页工具块进入请求；内置 DeepSeek 始终允许，其他供应商随搜索开关。 */
+  webTools: boolean
   /** 续写时是否保留本轮思考。 */
   thinking: boolean
   imagesMap?: ExternalImages
@@ -288,7 +290,7 @@ const toUserParam = (user: UserMessage, options: RequestMessageOptions): Message
  * - 历史思考及其签名不回传；开启思考时续写只保留本轮非空白思考及其签名；
  * - 文本块去掉 citations（服务端忽略）。相邻文本直接拼接，被思考或工具隔开的文本用空行连接；
  *   省略历史思考后仍保留其前后正文的空行；
- * - 工具调用和结果只在模型声明服务端工具能力时保留，且仅限 read_link；
+ * - 工具调用和结果只在允许网页工具时保留，且仅限 read_link；
  * - 阅读链接结果原样回传，保留 signature：服务端解密后将页面拼回该轮提问末尾；
  * - 调用与结果必须成对回传，错误中断的轮次可能只留下其中一侧，孤立的块直接跳过。
  */
@@ -296,12 +298,12 @@ const toAssistantParam = (
   { blocks }: AssistantMessage,
   prefix: boolean,
   thinking: boolean,
-  serverTools: boolean
+  webTools: boolean
 ): Extract<MessageParam, { role: 'assistant' }> => {
   const content: AssistantBlockParam[] = []
   // 成功阅读的网页靠签名恢复正文；缺少有效签名时，调用与结果都不回传。
   const unsignedReadLinks = new Set(
-    serverTools
+    webTools
       ? blocks.flatMap((block) =>
           block.type === 'web_fetch_tool_result' &&
           block.kind === 'read_link' &&
@@ -314,7 +316,7 @@ const toAssistantParam = (
   )
   const readLinkUses = new Set<string>()
   const readLinkResults = new Set<string>()
-  if (serverTools) {
+  if (webTools) {
     for (const block of blocks) {
       if (block.type === 'server_tool_use' && block.kind === 'read_link') {
         readLinkUses.add(block.id)
@@ -349,7 +351,7 @@ const toAssistantParam = (
       const { type, thinking, signature } = block
       content.push({ type, thinking, signature: signature ?? '' })
     } else if (
-      serverTools &&
+      webTools &&
       block.type === 'server_tool_use' &&
       block.kind === 'read_link' &&
       readLinkResults.has(block.id) &&
@@ -358,7 +360,7 @@ const toAssistantParam = (
       const { type, id, name, input, kind } = block
       content.push({ type, id, name, input, kind })
     } else if (
-      serverTools &&
+      webTools &&
       block.type === 'web_fetch_tool_result' &&
       block.kind === 'read_link' &&
       readLinkUses.has(block.tool_use_id) &&
@@ -390,8 +392,8 @@ export const getContextRounds = (history: Message[]): [UserMessage, AssistantMes
  * 续写时作为末尾 assistant 回传；没有非空白正文或有效思考时返回 null，
  * 直接重发原问题，避免服务端拒绝空 Prefill。
  */
-const toPrefixParam = (prefix: AssistantMessage, thinking: boolean, serverTools: boolean) => {
-  const assistant = toAssistantParam(prefix, true, thinking, serverTools)
+const toPrefixParam = (prefix: AssistantMessage, thinking: boolean, webTools: boolean) => {
+  const assistant = toAssistantParam(prefix, true, thinking, webTools)
   return assistant.content.some(
     (block) =>
       (block.type === 'text' && block.text.trim()) ||
@@ -403,7 +405,7 @@ const toPrefixParam = (prefix: AssistantMessage, thinking: boolean, serverTools:
 
 /**
  * 把会话转成请求的 messages：只保留「提问 + 有回答的回复」成对的轮次，最后接上本轮提问。
- * 失败或没有回答的轮次不进上下文。附件、服务端扩展与思考都按模型能力裁剪。
+ * 失败或没有回答的轮次不进上下文。附件、服务端扩展、网页工具与思考都按模型能力裁剪。
  */
 export const toRequestMessages = (
   history: Message[],
@@ -427,13 +429,13 @@ export const toRequestMessages = (
     appendReminder(reply.latestReminder)
     messages.push(
       toUserParam(user, options),
-      toAssistantParam(reply, false, false, options.serverTools)
+      toAssistantParam(reply, false, false, options.webTools)
     )
   }
   appendReminder(options.latestReminder)
   messages.push(toUserParam(question, options))
   if (options.prefix?.prefix) {
-    const assistant = toPrefixParam(options.prefix, options.thinking, options.serverTools)
+    const assistant = toPrefixParam(options.prefix, options.thinking, options.webTools)
     if (assistant) {
       messages.push(assistant)
     }
