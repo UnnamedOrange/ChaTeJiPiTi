@@ -76,4 +76,4 @@ src/
 
 ## License
 
-[MIT](LICENSE). The build copies the license to `dist/LICENSE`; include it when distributing the app. Third-party dependencies are subject to their own licenses.
+[MITNC-1.0](LICENSE) covers original contributions by UnnamedOrange in this fork. Upstream DeepSeek code remains under MIT. The build copies the license to `dist/LICENSE`; include it when distributing the app. Third-party dependencies are subject to their own licenses.
